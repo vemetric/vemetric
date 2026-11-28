@@ -39,6 +39,7 @@ export const buildWindowFunnelSubquery = (
   endDate?: Date,
   windowHours: number = 168,
   filterQueries?: string,
+  fromClause: string = 'event_v2 FINAL',
 ): string => {
   return `
     SELECT 
@@ -47,7 +48,7 @@ export const buildWindowFunnelSubquery = (
         toDateTime(createdAt),
         ${stepConditions.map((condition) => `(${condition})`).join(',')}
       ) as maxStage
-    FROM event
+    FROM ${fromClause}
     WHERE projectId = ${escape(projectId)}
       ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
       ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}

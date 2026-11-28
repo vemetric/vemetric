@@ -2,10 +2,11 @@ import { formatClickhouseDate } from '@vemetric/common/date';
 import { escape } from 'sqlstring';
 import { clickhouseClient } from '../client';
 import { GLOBE_H3_RESOLUTION } from '../consts';
+import { EVENT_TABLE_NAME } from './event';
 import { getEffectiveLastSeenExpression, getOnlineSessionsByUserQuery } from './session';
 import { withSpan } from '../utils/with-span';
 
-const TABLE_NAME = 'event';
+const TABLE_NAME = EVENT_TABLE_NAME;
 const GLOBE_BUCKET_PREVIEW_USER_LIMIT = 3;
 
 export interface ClickhouseGlobeUser {
@@ -35,32 +36,20 @@ function getGlobeLocatedUsersQuery(props: { projectId: bigint; startDate?: Date;
 
   return `SELECT u.userId as userId, u.identifier as identifier, u.displayName as displayName, u.countryCode as countryCode, u.city as city, u.latitude as latitude, u.longitude as longitude, geoToH3(toFloat64(u.latitude), toFloat64(u.longitude), ${GLOBE_H3_RESOLUTION}) as h3BucketId, ${lastSeenExpr} as maxCreatedAt, coalesce(s.isOnline, 0) as isOnline, usr.avatarUrl as avatarUrl
             FROM (
-              SELECT userId,
-                argMax(userIdentifier, eventCreatedAt) as identifier,
-                argMax(userDisplayName, eventCreatedAt) as displayName,
-                argMaxIf(countryCode, eventCreatedAt, eventLatitude IS NOT NULL AND eventLongitude IS NOT NULL) as countryCode,
-                argMaxIf(city, eventCreatedAt, eventLatitude IS NOT NULL AND eventLongitude IS NOT NULL) as city,
-                assumeNotNull(argMaxIf(eventLatitude, eventCreatedAt, eventLatitude IS NOT NULL AND eventLongitude IS NOT NULL)) as latitude,
-                assumeNotNull(argMaxIf(eventLongitude, eventCreatedAt, eventLatitude IS NOT NULL AND eventLongitude IS NOT NULL)) as longitude,
-                max(eventCreatedAt) as maxEventCreatedAt
-              FROM (
-                SELECT any(userId) as userId,
-                  argMax(userIdentifier, createdAt) as userIdentifier,
-                  argMax(userDisplayName, createdAt) as userDisplayName,
-                  argMax(countryCode, createdAt) as countryCode,
-                  argMax(city, createdAt) as city,
-                  argMax(latitude, createdAt) as eventLatitude,
-                  argMax(longitude, createdAt) as eventLongitude,
-                  max(createdAt) as eventCreatedAt
-                FROM ${TABLE_NAME} e
-                WHERE e.projectId=${escape(projectId)}
-                  ${startDate ? `AND e.createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
-                  ${endDate ? `AND e.createdAt < '${formatClickhouseDate(endDate)}'` : ''}
-                GROUP BY id
-                HAVING sum(sign) > 0
-              )
-              GROUP BY userId
-              HAVING countIf(eventLatitude IS NOT NULL AND eventLongitude IS NOT NULL) > 0
+              SELECT e.userId as userId,
+                argMax(e.userIdentifier, e.createdAt) as identifier,
+                argMax(e.userDisplayName, e.createdAt) as displayName,
+                argMaxIf(e.countryCode, e.createdAt, e.latitude IS NOT NULL AND e.longitude IS NOT NULL) as countryCode,
+                argMaxIf(e.city, e.createdAt, e.latitude IS NOT NULL AND e.longitude IS NOT NULL) as city,
+                assumeNotNull(argMaxIf(e.latitude, e.createdAt, e.latitude IS NOT NULL AND e.longitude IS NOT NULL)) as latitude,
+                assumeNotNull(argMaxIf(e.longitude, e.createdAt, e.latitude IS NOT NULL AND e.longitude IS NOT NULL)) as longitude,
+                max(e.createdAt) as maxEventCreatedAt
+              FROM ${TABLE_NAME} AS e FINAL
+              WHERE e.projectId=${escape(projectId)}
+                ${startDate ? `AND e.createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
+                ${endDate ? `AND e.createdAt < '${formatClickhouseDate(endDate)}'` : ''}
+              GROUP BY e.userId
+              HAVING countIf(e.latitude IS NOT NULL AND e.longitude IS NOT NULL) > 0
             ) u
             LEFT ANY JOIN (
               ${getOnlineSessionsByUserQuery(projectId)}
@@ -217,27 +206,17 @@ export const clickhouseGlobe = {
       const resultSet = await clickhouseClient.query({
         query: `SELECT u.userId as userId, u.identifier as identifier, u.displayName as displayName, u.firstSeenAt as firstSeenAt, if(u.latitude IS NULL OR u.longitude IS NULL, NULL, geoToH3(toFloat64(coalesce(u.latitude, 0)), toFloat64(coalesce(u.longitude, 0)), ${GLOBE_H3_RESOLUTION})) as h3BucketId, usr.avatarUrl as avatarUrl
             FROM (
-              SELECT userId,
-                argMax(userIdentifier, eventCreatedAt) as identifier,
-                argMax(userDisplayName, eventCreatedAt) as displayName,
-                argMaxIf(eventLatitude, eventCreatedAt, eventLatitude IS NOT NULL AND eventLongitude IS NOT NULL) as latitude,
-                argMaxIf(eventLongitude, eventCreatedAt, eventLatitude IS NOT NULL AND eventLongitude IS NOT NULL) as longitude,
-                min(eventCreatedAt) as firstSeenAt
-              FROM (
-                SELECT any(userId) as userId,
-                  argMax(userIdentifier, createdAt) as userIdentifier,
-                  argMax(userDisplayName, createdAt) as userDisplayName,
-                  argMax(latitude, createdAt) as eventLatitude,
-                  argMax(longitude, createdAt) as eventLongitude,
-                  max(createdAt) as eventCreatedAt
-                FROM ${TABLE_NAME}
-                WHERE projectId=${escape(projectId)}
-                  ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
-                  ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
-                GROUP BY id
-                HAVING sum(sign) > 0
-              )
-              GROUP BY userId
+              SELECT e.userId as userId,
+                argMax(e.userIdentifier, e.createdAt) as identifier,
+                argMax(e.userDisplayName, e.createdAt) as displayName,
+                argMaxIf(e.latitude, e.createdAt, e.latitude IS NOT NULL AND e.longitude IS NOT NULL) as latitude,
+                argMaxIf(e.longitude, e.createdAt, e.latitude IS NOT NULL AND e.longitude IS NOT NULL) as longitude,
+                min(e.createdAt) as firstSeenAt
+              FROM ${TABLE_NAME} AS e FINAL
+              WHERE e.projectId=${escape(projectId)}
+                ${startDate ? `AND e.createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
+                ${endDate ? `AND e.createdAt < '${formatClickhouseDate(endDate)}'` : ''}
+              GROUP BY e.userId
               HAVING ${cursorQuery}
             ) u
             LEFT JOIN (

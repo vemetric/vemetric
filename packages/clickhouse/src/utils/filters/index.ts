@@ -41,7 +41,7 @@ export const getUserFilterQueries = (props: {
 
         userIdQueries.push(`
             (SELECT DISTINCT userId
-              FROM event
+              FROM event_v2 FINAL
               WHERE projectId=${escape(projectId)}
                 AND isPageView=1
                 AND ${filterQuery}
@@ -59,7 +59,7 @@ export const getUserFilterQueries = (props: {
 
         userIdQueries.push(`
           (SELECT DISTINCT userId
-            FROM event
+            FROM event_v2 FINAL
             WHERE projectId=${escape(projectId)}
               AND isPageView <> 1
               AND ${filterQuery}
@@ -77,7 +77,7 @@ export const getUserFilterQueries = (props: {
 
         userIdQueries.push(`
           (SELECT DISTINCT userId
-            FROM event
+            FROM event_v2 FINAL
             WHERE projectId=${escape(projectId)}
               AND ${filterQuery}
               ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
@@ -108,7 +108,7 @@ export const getUserFilterQueries = (props: {
 
         userIdQueries.push(`
           (SELECT DISTINCT userId
-            FROM event
+            FROM event_v2 FINAL
             WHERE projectId=${escape(projectId)}
               AND ${filterQuery}
               ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
@@ -125,7 +125,7 @@ export const getUserFilterQueries = (props: {
 
         userIdQueries.push(`
           (SELECT DISTINCT userId
-            FROM event
+            FROM event_v2 FINAL
             WHERE projectId=${escape(projectId)}
               AND ${filterQuery}
               ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
@@ -142,7 +142,7 @@ export const getUserFilterQueries = (props: {
 
         userIdQueries.push(`
           (SELECT DISTINCT userId
-            FROM event
+            FROM event_v2 FINAL
             WHERE projectId=${escape(projectId)}
               AND ${filterQuery}
               ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
@@ -224,7 +224,7 @@ export const getUserFilterQueries = (props: {
 
         userIdQueries.push(`
           (SELECT DISTINCT userId
-            FROM event
+            FROM event_v2 FINAL
             WHERE projectId=${escape(projectId)}
               AND ${filterQuery}
               ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}

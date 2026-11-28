@@ -11,6 +11,7 @@ type TableColumns = { table: string; columns: string[] };
 const SCHEMA: TableColumns[] = [
   { table: '_migrations', columns: ['version', 'checksum'] },
   { table: 'event', columns: ['projectId', 'userId', 'createdAt'] },
+  { table: 'event_v2', columns: ['projectId', 'userId', 'createdAt'] },
   { table: 'session_v3', columns: ['projectId', 'userId', 'startedAt'] },
   { table: 'device_v2', columns: ['projectId', 'userId', 'id', 'createdAt'] },
   { table: 'user', columns: ['projectId', 'id', 'identifier', 'createdAt'] },
@@ -46,6 +47,7 @@ describe('clickhouseDeletion', () => {
     await expect(done).resolves.toBeUndefined();
     expect(commands()).toEqual([
       'DELETE FROM `event` WHERE projectId IN (1, 2)',
+      'DELETE FROM `event_v2` WHERE projectId IN (1, 2)',
       'DELETE FROM `session_v3` WHERE projectId IN (1, 2)',
       'DELETE FROM `device_v2` WHERE projectId IN (1, 2)',
       'DELETE FROM `user` WHERE projectId IN (1, 2)',
@@ -59,6 +61,7 @@ describe('clickhouseDeletion', () => {
 
     expect(commands()).toEqual([
       'DELETE FROM `event` WHERE (projectId = 5 AND userId IN (10, 11))',
+      'DELETE FROM `event_v2` WHERE (projectId = 5 AND userId IN (10, 11))',
       'DELETE FROM `session_v3` WHERE (projectId = 5 AND userId IN (10, 11))',
       'DELETE FROM `device_v2` WHERE (projectId = 5 AND userId IN (10, 11))',
       'DELETE FROM `user` WHERE (projectId = 5 AND id IN (10, 11))',
@@ -79,6 +82,7 @@ describe('clickhouseDeletion', () => {
     const before = "toDateTime64('2026-11-20 13:54:00.123', 3, 'UTC')";
     expect(commands()).toEqual([
       `DELETE FROM \`event\` WHERE (projectId = 5 AND userId IN (10) AND createdAt < ${before}) OR (projectId = 6 AND userId IN (20, 21))`,
+      `DELETE FROM \`event_v2\` WHERE (projectId = 5 AND userId IN (10) AND createdAt < ${before}) OR (projectId = 6 AND userId IN (20, 21))`,
       `DELETE FROM \`session_v3\` WHERE (projectId = 5 AND userId IN (10) AND startedAt < ${before}) OR (projectId = 6 AND userId IN (20, 21))`,
       `DELETE FROM \`device_v2\` WHERE (projectId = 5 AND userId IN (10) AND createdAt < ${before}) OR (projectId = 6 AND userId IN (20, 21))`,
       `DELETE FROM \`user\` WHERE (projectId = 5 AND id IN (10) AND createdAt < ${before}) OR (projectId = 6 AND id IN (20, 21))`,

@@ -20,8 +20,11 @@ import { clickhouseClient } from '../client';
  * here: `checkTableList` fails every deletion run until then, so a forgotten table shows up as a failed job instead of
  * data that's silently kept.
  */
+// Legacy `event` stays listed alongside `event_v2` until the follow-up migration drops it,
+// so `checkTableList` succeeds and deletions cover both tables during the transition window.
 export const DELETION_TABLES = [
   { table: 'event', userIdColumn: 'userId', timeColumn: 'createdAt' },
+  { table: 'event_v2', userIdColumn: 'userId', timeColumn: 'createdAt' },
   { table: 'session_v3', userIdColumn: 'userId', timeColumn: 'startedAt' },
   { table: 'device_v2', userIdColumn: 'userId', timeColumn: 'createdAt' },
   { table: 'user', userIdColumn: 'id', timeColumn: 'createdAt' },

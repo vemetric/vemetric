@@ -21,13 +21,13 @@ import type { ClickHouseClient } from '@clickhouse/client-web';
 import { createClient } from '@clickhouse/client-web';
 import { referrers } from '../consts/referrers';
 
-const TABLES = ['session_v3', 'event', 'user'] as const;
+const TABLES = ['session_v3', 'event_v2', 'user'] as const;
 type Table = (typeof TABLES)[number];
 
 // Tombstones (`deleted = 1`, e.g. sessions deleted by user merges) only carry the key columns, so the referrer
-// columns have their defaults (`unknown` without a referrer). Reads never see them, so they're skipped. `event` has
+// columns have their defaults (`unknown` without a referrer). Reads never see them, so they're skipped. `event_v2` has
 // no tombstones.
-const notDeleted = (table: Table) => (table === 'event' ? '' : 'deleted = 0 AND ');
+const notDeleted = (table: Table) => (table === 'event_v2' ? '' : 'deleted = 0 AND ');
 // Imported rows keep the importer's names and types, which the Pirsch statement handles (`user` has no imports).
 const ownData = (table: Table) => (table === 'user' ? '' : "importSource = '' AND ");
 
@@ -117,7 +117,7 @@ const PIRSCH_DIRECT_HOSTS: Array<[string, string]> = [
   ['ecosia.org', 'search'],
 ];
 
-function buildPirschStatement(table: 'session_v3' | 'event') {
+function buildPirschStatement(table: 'session_v3' | 'event_v2') {
   return `ALTER TABLE ${table} UPDATE referrerType = multiIf(
     referrer = '' AND referrerUrl = '', 'none',
     referrerType = 'Direct', transform(replaceRegexpOne(domain(referrerUrl), '^www\\\\.', ''),
@@ -155,7 +155,7 @@ async function check(client: ClickHouseClient, keys: string[]) {
     const [{ rows }] = (await result.json()) as Array<{ rows: string }>;
     console.log(`${table}: ${rows} rows still to change`);
   }
-  for (const table of ['session_v3', 'event']) {
+  for (const table of ['session_v3', 'event_v2']) {
     const result = await client.query({
       query: `SELECT count() AS rows FROM ${table}
         WHERE importSource = 'pirsch' AND referrerType NOT IN (${VEMETRIC_TYPES.map(quote).join(', ')})`,
@@ -181,10 +181,10 @@ async function main() {
     throw new Error(`--table must be one of ${[...TABLES, 'pirsch'].join(', ')}`);
   }
   if (partition && (!table || table === 'user' || table === 'pirsch')) {
-    throw new Error('--partition only works with --table=session_v3 or --table=event');
+    throw new Error('--partition only works with --table=session_v3 or --table=event_v2');
   }
   if (execute && !table) {
-    throw new Error('--execute needs --table: run one table at a time (session_v3, event, user, pirsch)');
+    throw new Error('--execute needs --table: run one table at a time (session_v3, event_v2, user, pirsch)');
   }
 
   const client = createClient({
@@ -211,7 +211,7 @@ async function main() {
     }
     if (!table || table === 'pirsch') {
       statements.push({ table: 'session_v3', sql: buildPirschStatement('session_v3') });
-      statements.push({ table: 'event', sql: buildPirschStatement('event') });
+      statements.push({ table: 'event_v2', sql: buildPirschStatement('event_v2') });
     }
 
     for (const { table: t, sql } of statements) {

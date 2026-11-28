@@ -20,7 +20,7 @@ export const buildUserSortQueries = (
     return {
       joinClause: `LEFT JOIN (
         SELECT userId, maxOrNull(createdAt) as lastEventFiredAt
-        FROM event
+        FROM event_v2 FINAL
         WHERE projectId=${escape(projectId)}
           ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
           ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}

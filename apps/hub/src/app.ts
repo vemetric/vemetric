@@ -265,31 +265,34 @@ app.post('/l', async (context) => {
   return handlePageLeave(context);
 });
 
-app.post(
-  '/e',
-  validator('json', (value, c) => {
-    const parsed = eventSchema.safeParse(value);
-    if (!parsed.success) {
-      return c.text('Invalid!', 400);
-    }
-    return parsed.data;
-  }),
-  async (context) => {
-    const { req, text } = context;
+app.post('/e', async (context) => {
+  const { req, text } = context;
 
-    if (isPrefetchRequest(req)) {
-      return text('', 200);
-    }
-
-    const body = req.valid('json');
-
-    validateSpecialEvents(context, body);
-
-    await trackEvent(context, body);
-
+  if (isPrefetchRequest(req)) {
     return text('', 200);
-  },
-);
+  }
+
+  let rawBody: unknown;
+  try {
+    // Beacons send JSON as text/plain to avoid cross-origin CORS preflights on navigation/unload.
+    rawBody = await req.json();
+  } catch {
+    return text('Invalid!', 400);
+  }
+
+  const parsed = eventSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return text('Invalid!', 400);
+  }
+
+  const body = parsed.data;
+
+  validateSpecialEvents(context, body);
+
+  await trackEvent(context, body);
+
+  return text('', 200);
+});
 
 process.on('uncaughtException', function (err) {
   logger.error({ err }, 'Uncaught exception');

@@ -71,7 +71,12 @@ describe('EventCard page-view duration', () => {
     });
 
     expect(container.querySelector('button')?.textContent).toBe('/pricing');
-    expect(container.querySelector('.chakra-spinner')).not.toBeNull();
+    const spinner = container.querySelector('.chakra-spinner');
+    expect(spinner).not.toBeNull();
+
+    const trigger = spinner?.closest('[data-scope="tooltip"][data-part="trigger"]');
+    expect(trigger).not.toBeNull();
+    expect(trigger).not.toBe(spinner);
   });
 
   it('replaces the spinner with the recorded duration once heartbeats extend the session', () => {

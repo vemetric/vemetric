@@ -93,7 +93,7 @@ export const EventCard = ({ event, lastPageViewDate, isCurrentPageView = false }
               <Tooltip
                 content={
                   isPageViewDurationPending
-                    ? 'Measuring time on this page'
+                    ? 'User is currently on this page'
                     : `Spent ${dateTimeFormatter.formatDistance(lastPageViewDate!, event.createdAt)} on this page`
                 }
               >

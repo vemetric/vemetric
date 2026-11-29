@@ -36,6 +36,8 @@ const DEFAULT_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 const CHUNK_SIZE = 500;
 // Keep each explicit (createdAt, id) DELETE statement well under ClickHouse's 256 KiB default max_query_size.
 const EVENT_KEY_CHUNK_SIZE = 1_000;
+// Cap concurrent unfinished mutations per wave well below ClickHouse's default delay/throw limits (500/1000).
+const MAX_IN_FLIGHT_MUTATIONS = 50;
 
 // Ids are numeric (UInt64), checked before they are inlined.
 const toUInt64List = (ids: Array<string | bigint>) => {
@@ -137,24 +139,30 @@ async function killMutations(mutations: Array<{ table: string; mutation_id: stri
 
 async function runStatements(statements: Array<{ table: string; sql: string }>, timeoutMs: number) {
   if (statements.length === 0) return;
-  const since = await serverNow();
-  for (const { sql } of statements) {
-    await clickhouseClient.command({
-      query: sql,
-      clickhouse_settings: { lightweight_deletes_sync: '0', mutations_sync: '0' },
-    });
+  const deadline = Date.now() + timeoutMs;
+  for (let offset = 0; offset < statements.length; offset += MAX_IN_FLIGHT_MUTATIONS) {
+    const wave = statements.slice(offset, offset + MAX_IN_FLIGHT_MUTATIONS);
+    const since = await serverNow();
+    for (const { sql } of wave) {
+      await clickhouseClient.command({
+        query: sql,
+        clickhouse_settings: { lightweight_deletes_sync: '0', mutations_sync: '0' },
+      });
+    }
+    const remainingMs = Math.max(0, deadline - Date.now());
+    await waitForMutations(Array.from(new Set(wave.map((statement) => statement.table))), since, remainingMs);
   }
-  await waitForMutations(Array.from(new Set(statements.map((statement) => statement.table))), since, timeoutMs);
 }
 
 /**
- * Resolves the `(createdAt, id)` keys in `event_v2` whose latest revision currently belongs to
- * `users` (and, when `before` is set, predates it). Deleting by explicit primary key masks every
- * revision of those events across all parts — including older unmerged revisions still under a
- * merged-away anonymous id — while leaving events that moved away to another user untouched and
- * keeping the mutation 100% deterministic (safe on Replicated* engines without subqueries).
+ * Finds only the `event_v2` keys whose latest revision belongs to `users` (respecting `before`)
+ * AND that still have an unmerged older revision owned by another user (e.g. a merged-away
+ * anonymous id). Standard `userId IN (...)` deletion already handles unmoved and merged rows in
+ * one mutation per user chunk (and masking an old revision of an event that later moved to another
+ * user is harmless because the new owner's higher revision remains). Only these leftover cross-owner
+ * keys need explicit `(createdAt, id)` deletes so older anonymous revisions cannot resurrect.
  */
-async function buildEventV2UserDeleteStatements(
+async function buildUnmergedMovedEventDeleteStatements(
   chunks: Array<Array<{ project: string; users: string; before?: string }>>,
 ): Promise<Array<{ table: string; sql: string }>> {
   const statements: Array<{ table: string; sql: string }> = [];
@@ -162,20 +170,16 @@ async function buildEventV2UserDeleteStatements(
     for (const { project, users, before } of chunk) {
       const beforeClause = before ? ` AND createdAt < toDateTime64('${before}', 3, 'UTC')` : '';
       const keys = await query<{ createdAt: string; id: string }>(
-        `SELECT toString(createdAt) AS createdAt, id
-         FROM (
-           SELECT createdAt, id, userId
-           FROM event_v2
-           WHERE projectId = ${project}${beforeClause}
-             AND (createdAt, id) IN (
-               SELECT createdAt, id
-               FROM event_v2
-               WHERE projectId = ${project} AND userId IN (${users})${beforeClause}
-             )
-           ORDER BY revision DESC
-           LIMIT 1 BY createdAt, id
-         )
-         WHERE userId IN (${users})`,
+        `SELECT createdAt, id
+         FROM event_v2
+         WHERE projectId = ${project}${beforeClause}
+           AND (createdAt, id) IN (
+             SELECT createdAt, id
+             FROM event_v2
+             WHERE projectId = ${project} AND userId IN (${users})${beforeClause}
+           )
+         GROUP BY createdAt, id
+         HAVING argMax(userId, revision) IN (${users}) AND countIf(userId NOT IN (${users})) > 0`,
       );
       for (let i = 0; i < keys.length; i += EVENT_KEY_CHUNK_SIZE) {
         const tupleList = keys
@@ -235,8 +239,14 @@ export const clickhouseDeletion = {
     if (chunkSize === 0) return;
 
     await checkTableList();
+    // Resolve and delete unmerged cross-owner keys BEFORE issuing userId-based deletes so that:
+    // 1. argMax(userId, revision) still sees the deleted user's newer revision, and
+    // 2. if a multi-wave run fails or times out partway through, retries still see remaining
+    //    unmerged moved keys instead of masking the newer revision and stranding an older one.
+    const unmergedMovedStatements = await buildUnmergedMovedEventDeleteStatements(chunks);
     const statements = [
-      ...DELETION_TABLES.filter(({ table }) => table !== 'event_v2').flatMap(({ table, userIdColumn, timeColumn }) =>
+      ...unmergedMovedStatements,
+      ...DELETION_TABLES.flatMap(({ table, userIdColumn, timeColumn }) =>
         chunks.map((chunk) => ({
           table,
           sql: `DELETE FROM \`${table}\` WHERE ${chunk
@@ -248,7 +258,6 @@ export const clickhouseDeletion = {
             .join(' OR ')}`,
         })),
       ),
-      ...(await buildEventV2UserDeleteStatements(chunks)),
     ];
     await runStatements(statements, timeoutMs);
   },

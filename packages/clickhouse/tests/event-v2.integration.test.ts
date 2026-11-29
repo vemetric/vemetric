@@ -232,12 +232,19 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
   });
 
   it('supports lightweight DELETE via clickhouseDeletion on event_v2, including unmerged moved events', async () => {
+    const anon2 = BigInt('18446744073709551003');
+    const bob = BigInt('18446744073709551004');
     const movedToAlice = makeEvent({
       id: 'moved-to-alice',
       userId: anon,
       createdAt: at(10),
       userIdentifier: '',
       userDisplayName: '',
+    });
+    const directAlice = makeEvent({
+      id: 'direct-alice',
+      userId: alice,
+      createdAt: at(15),
     });
     const movedAfterCutoff = makeEvent({
       id: 'moved-after-cutoff',
@@ -246,60 +253,68 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
       userIdentifier: '',
       userDisplayName: '',
     });
-    const staysAnon = makeEvent({
-      id: 'stays-anon',
-      userId: anon,
+    const movedToBob = makeEvent({
+      id: 'moved-to-bob',
+      userId: anon2,
       createdAt: at(20),
       userIdentifier: '',
       userDisplayName: '',
     });
-    await clickhouseEvent.insert([movedToAlice, movedAfterCutoff, staysAnon]);
+    const staysAnon2 = makeEvent({
+      id: 'stays-anon2',
+      userId: anon2,
+      createdAt: at(22),
+      userIdentifier: '',
+      userDisplayName: '',
+    });
+    await clickhouseEvent.insert([movedToAlice, directAlice, movedAfterCutoff, movedToBob, staysAnon2]);
 
-    // Move two events from anon -> alice WITHOUT running OPTIMIZE, so revision 1 (owned by anon)
-    // and revision 2 (owned by alice) remain in separate unmerged parts.
+    // Move events WITHOUT running OPTIMIZE, so revision 1 (under anon/anon2) and revision 2
+    // (under alice/bob) remain in separate unmerged parts.
     const storedAnon = await clickhouseEvent.findByUserId(projectId, anon);
     await clickhouseEvent.moveEvents(
-      storedAnon
-        .filter((e) => e.id !== 'stays-anon')
+      storedAnon.map((from) => ({
+        from,
+        to: { ...from, userId: alice, userIdentifier: 'alice', userDisplayName: 'Alice' },
+      })),
+    );
+    const storedAnon2 = await clickhouseEvent.findByUserId(projectId, anon2);
+    await clickhouseEvent.moveEvents(
+      storedAnon2
+        .filter((e) => e.id === 'moved-to-bob')
         .map((from) => ({
           from,
-          to: { ...from, userId: alice, userIdentifier: 'alice', userDisplayName: 'Alice' },
+          to: { ...from, userId: bob, userIdentifier: 'bob', userDisplayName: 'Bob' },
         })),
     );
 
-    // 1. Deleting anon must NOT delete events that moved away to alice.
-    await clickhouseDeletion.deleteUsers([{ projectId, userIds: [anon] }]);
-    expect(await clickhouseEvent.findByUserId(projectId, anon)).toEqual([]);
-    expect((await clickhouseEvent.findByUserId(projectId, alice)).map((e) => e.id).sort()).toEqual([
-      'moved-after-cutoff',
-      'moved-to-alice',
-    ]);
-
-    // 2. Deleting alice with a `before` cutoff removes ALL revisions of `moved-to-alice` (so the
-    // unmerged revision 1 under anon does NOT resurrect) while keeping `moved-after-cutoff`.
+    // 1. Deleting alice (while anon is NOT deleted) with a `before` cutoff must delete both
+    // `direct-alice` and ALL revisions of `moved-to-alice` so rev 1 under anon does NOT resurrect,
+    // while keeping `moved-after-cutoff`.
     await clickhouseDeletion.deleteUsers([
       { projectId, userIds: [alice], before: new Date(Date.UTC(2026, 8, 4, 12, 0, 25)) },
     ]);
     expect(await clickhouseEvent.findByUserId(projectId, anon)).toEqual([]);
     expect((await clickhouseEvent.findByUserId(projectId, alice)).map((e) => e.id)).toEqual(['moved-after-cutoff']);
-    expect(await clickhouseEvent.getAllEventsCount(projectId)).toBe(1);
 
-    // 3. Deleting alice completely removes ALL revisions of `moved-after-cutoff` too.
+    // 2. Deleting alice completely removes ALL revisions of `moved-after-cutoff` too (including
+    // unmerged rev 1 under anon).
     await clickhouseDeletion.deleteUsers([{ projectId, userIds: [alice] }]);
     expect(await clickhouseEvent.findByUserId(projectId, anon)).toEqual([]);
     expect(await clickhouseEvent.findByUserId(projectId, alice)).toEqual([]);
-    expect(await clickhouseEvent.getAllEventsCount(projectId)).toBe(0);
-    const finalCount = await clickhouseClient.query({
-      query: `SELECT count() AS count FROM event_v2 FINAL WHERE projectId = ${projectId}`,
-      format: 'JSONEachRow',
-    });
-    expect(Number((await finalCount.json<{ count: string }>())[0]?.count ?? -1)).toBe(0);
-    // Even raw (non-FINAL) count must be 0, proving older unmerged revisions under anon were masked too.
+
+    // 3. Deleting anon2 removes `stays-anon2` without deleting `moved-to-bob` (which moved to bob).
+    await clickhouseDeletion.deleteUsers([{ projectId, userIds: [anon2] }]);
+    expect(await clickhouseEvent.findByUserId(projectId, anon2)).toEqual([]);
+    expect((await clickhouseEvent.findByUserId(projectId, bob)).map((e) => e.id)).toEqual(['moved-to-bob']);
+
+    // Only `moved-to-bob` (1 row, rev 2 under bob) should remain in the entire table.
+    expect(await clickhouseEvent.getAllEventsCount(projectId)).toBe(1);
     const rawCount = await clickhouseClient.query({
       query: `SELECT count() AS count FROM event_v2 WHERE projectId = ${projectId}`,
       format: 'JSONEachRow',
     });
-    expect(Number((await rawCount.json<{ count: string }>())[0]?.count ?? -1)).toBe(0);
+    expect(Number((await rawCount.json<{ count: string }>())[0]?.count ?? -1)).toBe(1);
   }, 30_000);
 
   it('backfills legacy event partitions into event_v2 idempotently, collapsing sign pairs and handling updates', async () => {

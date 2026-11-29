@@ -58,31 +58,60 @@ describe('clickhouseDeletion', () => {
     ]);
   });
 
-  it('deletes single users with the user id column of each table and explicit keys for event_v2', async () => {
+  it('deletes single users with the user id column of each table and explicit keys for unmerged moved event_v2 rows', async () => {
     mockQueries([[]], SCHEMA, [[{ createdAt: '2026-11-20 10:00:00.123', id: 'evt-1' }]]);
 
     await clickhouseDeletion.deleteUsers([{ projectId: '5', userIds: ['10', '11'] }], 60_000);
 
     expect(commands()).toEqual([
+      "DELETE FROM `event_v2` WHERE projectId = 5 AND (createdAt, id) IN ((toDateTime64('2026-11-20 10:00:00.123', 3, 'UTC'), 'evt-1'))",
       'DELETE FROM `event` WHERE (projectId = 5 AND userId IN (10, 11))',
+      'DELETE FROM `event_v2` WHERE (projectId = 5 AND userId IN (10, 11))',
       'DELETE FROM `session_v3` WHERE (projectId = 5 AND userId IN (10, 11))',
       'DELETE FROM `device_v2` WHERE (projectId = 5 AND userId IN (10, 11))',
       'DELETE FROM `user` WHERE (projectId = 5 AND id IN (10, 11))',
-      "DELETE FROM `event_v2` WHERE projectId = 5 AND (createdAt, id) IN ((toDateTime64('2026-11-20 10:00:00.123', 3, 'UTC'), 'evt-1'))",
     ]);
   });
 
-  it('skips DELETE on event_v2 when a deleted user has no matching event_v2 keys', async () => {
+  it('issues only one event_v2 mutation per user chunk when there are no unmerged moved rows', async () => {
     mockQueries([[]], SCHEMA, [[]]);
 
     await clickhouseDeletion.deleteUsers([{ projectId: '5', userIds: ['10'] }], 60_000);
 
     expect(commands()).toEqual([
       'DELETE FROM `event` WHERE (projectId = 5 AND userId IN (10))',
+      'DELETE FROM `event_v2` WHERE (projectId = 5 AND userId IN (10))',
       'DELETE FROM `session_v3` WHERE (projectId = 5 AND userId IN (10))',
       'DELETE FROM `device_v2` WHERE (projectId = 5 AND userId IN (10))',
       'DELETE FROM `user` WHERE (projectId = 5 AND id IN (10))',
     ]);
+  });
+
+  it('runs mutations in bounded waves so large batches never exceed ClickHouse mutation limits', async () => {
+    const manyMovedKeys = Array.from({ length: 55_000 }, (_, i) => ({
+      createdAt: '2026-11-20 10:00:00.000',
+      id: `evt-${i}`,
+    }));
+    // 5 standard table statements + 55 key-chunk statements = 60 statements -> 2 waves (50 + 10)
+    const answers: unknown[][] = [
+      SCHEMA,
+      manyMovedKeys,
+      [{ now: '2026-11-18 03:00:00' }],
+      [], // wave 1 done
+      [{ now: '2026-11-18 03:00:05' }],
+      [], // wave 2 done
+    ];
+    vi.mocked(clickhouseClient.query).mockImplementation(
+      async () => ({ json: async () => answers.shift() ?? [] }) as never,
+    );
+
+    await clickhouseDeletion.deleteUsers([{ projectId: '5', userIds: ['10'] }], 60_000);
+
+    expect(commands()).toHaveLength(60);
+    const mutationPolls = vi
+      .mocked(clickhouseClient.query)
+      .mock.calls.filter(([params]) => params.query.includes('FROM system.mutations'));
+    expect(mutationPolls).toHaveLength(2);
   });
 
   it('deletes only what users tracked before a time, and combines projects in one statement per table', async () => {
@@ -101,12 +130,13 @@ describe('clickhouseDeletion', () => {
 
     const before = "toDateTime64('2026-11-20 13:54:00.123', 3, 'UTC')";
     expect(commands()).toEqual([
+      "DELETE FROM `event_v2` WHERE projectId = 5 AND (createdAt, id) IN ((toDateTime64('2026-11-20 12:00:00.000', 3, 'UTC'), 'evt-before'))",
+      "DELETE FROM `event_v2` WHERE projectId = 6 AND (createdAt, id) IN ((toDateTime64('2026-11-20 14:00:00.000', 3, 'UTC'), 'evt-other'))",
       `DELETE FROM \`event\` WHERE (projectId = 5 AND userId IN (10) AND createdAt < ${before}) OR (projectId = 6 AND userId IN (20, 21))`,
+      `DELETE FROM \`event_v2\` WHERE (projectId = 5 AND userId IN (10) AND createdAt < ${before}) OR (projectId = 6 AND userId IN (20, 21))`,
       `DELETE FROM \`session_v3\` WHERE (projectId = 5 AND userId IN (10) AND startedAt < ${before}) OR (projectId = 6 AND userId IN (20, 21))`,
       `DELETE FROM \`device_v2\` WHERE (projectId = 5 AND userId IN (10) AND createdAt < ${before}) OR (projectId = 6 AND userId IN (20, 21))`,
       `DELETE FROM \`user\` WHERE (projectId = 5 AND id IN (10) AND createdAt < ${before}) OR (projectId = 6 AND id IN (20, 21))`,
-      "DELETE FROM `event_v2` WHERE projectId = 5 AND (createdAt, id) IN ((toDateTime64('2026-11-20 12:00:00.000', 3, 'UTC'), 'evt-before'))",
-      "DELETE FROM `event_v2` WHERE projectId = 6 AND (createdAt, id) IN ((toDateTime64('2026-11-20 14:00:00.000', 3, 'UTC'), 'evt-other'))",
     ]);
   });
 

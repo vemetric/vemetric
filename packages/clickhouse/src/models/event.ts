@@ -44,7 +44,13 @@ function mapFirstVisitRow(row: Record<string, unknown>): ClickhouseUserFirstVisi
 const BOUNCE_RATE_CALCULATION_QUERY = 'round(countIf(pageViews = 1) / count() * 100, 2)';
 
 export const EVENT_TABLE_NAME = 'event_v2';
+// Raw event_v2 (no FINAL), mirroring sessionRows() in session.ts: used for high-frequency
+// aggregate charts, breakdowns, and existence checks where avoiding FINAL cuts peak RAM 5-13x
+// and latency 2-3x. Unmerged moved/retried rows are rare and collapse on background merges.
 const TABLE_NAME = EVENT_TABLE_NAME;
+// Deduplicated event_v2 (with FINAL): used where row/user identity or exact counts matter
+// (user list, live event feed, billing usage, funnels, globe).
+const DEDUPED_TABLE = `${TABLE_NAME} FINAL`;
 
 export type ClickhouseEvent = DeviceData &
   GeoData &
@@ -579,7 +585,7 @@ export const clickhouseEvent = {
   }),
   getAllEventsCount: withSpan('getAllEventsCount', async (projectId: bigint) => {
     const resultSet = await clickhouseClient.query({
-      query: `SELECT count() as count FROM ${TABLE_NAME} FINAL WHERE projectId = ${escape(projectId)}`,
+      query: `SELECT count() as count FROM ${TABLE_NAME} WHERE projectId = ${escape(projectId)}`,
       format: 'JSONEachRow',
     });
     const result = (await resultSet.json()) as Array<{ count: string | number }>;
@@ -596,7 +602,7 @@ export const clickhouseEvent = {
   }),
   getEventsCountAcrossAllProjects: withSpan('getEventsCountAcrossAllProjects', async () => {
     const resultSet = await clickhouseClient.query({
-      query: `SELECT count() as count FROM ${TABLE_NAME} FINAL WHERE createdAt >= NOW() - INTERVAL 24 HOUR`,
+      query: `SELECT count() as count FROM ${TABLE_NAME} WHERE createdAt >= NOW() - INTERVAL 24 HOUR`,
       format: 'JSONEachRow',
     });
     const result = (await resultSet.json()) as Array<{ count: string | number }>;
@@ -610,7 +616,7 @@ export const clickhouseEvent = {
       query: `SELECT count(), ${formatDateExpression(
         { timeSpan, startDate, endDate },
         'createdAt',
-      )} as date from ${TABLE_NAME} FINAL WHERE projectId=${escape(
+      )} as date from ${TABLE_NAME} WHERE projectId=${escape(
         projectId,
       )} AND isPageView = 1 AND createdAt >= '${formatClickhouseDate(startDate)}'
       ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
@@ -637,7 +643,7 @@ export const clickhouseEvent = {
         query: `SELECT count(distinct userId) as users, ${formatDateExpression(
           { timeSpan, startDate, endDate },
           'createdAt',
-        )} as date from ${TABLE_NAME} FINAL WHERE projectId=${escape(projectId)} AND createdAt >= '${formatClickhouseDate(
+        )} as date from ${TABLE_NAME} WHERE projectId=${escape(projectId)} AND createdAt >= '${formatClickhouseDate(
           startDate,
         )}' ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''} ${filterQueries} GROUP BY date;`,
         format: 'JSONEachRow',
@@ -671,7 +677,7 @@ export const clickhouseEvent = {
     async (projectId: bigint, options: { startDate: Date; endDate?: Date; filterQueries?: string }) => {
       const { startDate, endDate, filterQueries } = options;
       const resultSet = await clickhouseClient.query({
-        query: `SELECT count(distinct userId) as users from ${TABLE_NAME} FINAL WHERE projectId=${escape(
+        query: `SELECT count(distinct userId) as users from ${TABLE_NAME} WHERE projectId=${escape(
           projectId,
         )} AND createdAt >= '${formatClickhouseDate(startDate)}' ${
           endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''
@@ -693,7 +699,7 @@ export const clickhouseEvent = {
     const pageFilterQueries = buildPageFilterQueries(filterConfig);
 
     const resultSet = await clickhouseClient.query({
-      query: `SELECT origin, pathname, count() as pageViews, count(distinct userId) as users from ${TABLE_NAME} FINAL WHERE projectId=${escape(
+      query: `SELECT origin, pathname, count() as pageViews, count(distinct userId) as users from ${TABLE_NAME} WHERE projectId=${escape(
         projectId,
       )} AND isPageView = 1 AND createdAt >= '${formatClickhouseDate(startDate)}' 
       ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
@@ -714,7 +720,7 @@ export const clickhouseEvent = {
     const browserFilterQueries = buildBrowserFilterQueries(filterConfig);
 
     const resultSet = await clickhouseClient.query({
-      query: `SELECT clientName, count(distinct userId) as users from ${TABLE_NAME} FINAL WHERE projectId=${escape(
+      query: `SELECT clientName, count(distinct userId) as users from ${TABLE_NAME} WHERE projectId=${escape(
         projectId,
       )} AND isPageView = 1 AND clientType = 'browser' AND createdAt >= '${formatClickhouseDate(startDate)}' 
       ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
@@ -733,7 +739,7 @@ export const clickhouseEvent = {
     const deviceFilterQueries = buildDeviceFilterQueries(filterConfig);
 
     const resultSet = await clickhouseClient.query({
-      query: `SELECT deviceType, count(distinct userId) as users from ${TABLE_NAME} FINAL WHERE projectId=${escape(
+      query: `SELECT deviceType, count(distinct userId) as users from ${TABLE_NAME} WHERE projectId=${escape(
         projectId,
       )} AND isPageView = 1 AND clientType = 'browser' AND createdAt >= '${formatClickhouseDate(startDate)}' 
       ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
@@ -752,7 +758,7 @@ export const clickhouseEvent = {
     const osFilterQueries = buildOsFilterQueries(filterConfig);
 
     const resultSet = await clickhouseClient.query({
-      query: `SELECT osName, count(distinct userId) as users from ${TABLE_NAME} FINAL WHERE projectId=${escape(
+      query: `SELECT osName, count(distinct userId) as users from ${TABLE_NAME} WHERE projectId=${escape(
         projectId,
       )} AND isPageView = 1 AND clientType = 'browser' AND createdAt >= '${formatClickhouseDate(startDate)}' 
       ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
@@ -771,7 +777,7 @@ export const clickhouseEvent = {
     const eventFilterQueries = buildEventFilterQueries(filterConfig);
 
     const resultSet = await clickhouseClient.query({
-      query: `SELECT name, count() as count, count(distinct userId) as users from ${TABLE_NAME} FINAL WHERE projectId=${escape(
+      query: `SELECT name, count() as count, count(distinct userId) as users from ${TABLE_NAME} WHERE projectId=${escape(
         projectId,
       )} AND isPageView <> 1 AND createdAt >= '${formatClickhouseDate(startDate)}' 
       ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
@@ -794,7 +800,7 @@ export const clickhouseEvent = {
       query: `SELECT count(), ${formatDateExpression(
         { timeSpan, startDate, endDate },
         'createdAt',
-      )} as date from ${TABLE_NAME} FINAL WHERE projectId=${escape(
+      )} as date from ${TABLE_NAME} WHERE projectId=${escape(
         projectId,
       )} AND isPageView <> 1 AND createdAt >= '${formatClickhouseDate(startDate)}' ${
         endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''
@@ -854,7 +860,7 @@ export const clickhouseEvent = {
       const resultSet = await clickhouseClient.query({
         query: `
       SELECT ${groupExpression} as groupKey, ${metricExpression} as metricValue
-      FROM ${TABLE_NAME} FINAL
+      FROM ${TABLE_NAME}
       ${getMetricsGroupJoin(grouping, projectId)}
       WHERE projectId = ${escape(projectId)}
         AND createdAt >= '${formatClickhouseDate(startDate)}'
@@ -897,7 +903,7 @@ export const clickhouseEvent = {
           sessionId,
           ${groupExpression} as groupKey,
           count() as pageViews
-        FROM ${TABLE_NAME} FINAL
+        FROM ${TABLE_NAME}
         ${getMetricsGroupJoin(grouping, projectId)}
         WHERE projectId = ${escape(projectId)}
           AND isPageView = 1
@@ -935,7 +941,7 @@ export const clickhouseEvent = {
             sessionId,
             ${formatDateExpression({ timeSpan, startDate, endDate }, 'createdAt')} as date,
             count() as pageViews
-          FROM ${TABLE_NAME} FINAL
+          FROM ${TABLE_NAME}
           WHERE projectId=${escape(projectId)} 
             AND isPageView = 1 
             AND createdAt >= '${formatClickhouseDate(startDate)}'
@@ -1023,7 +1029,7 @@ export const clickhouseEvent = {
     'getUsagePerProject',
     async (projectIds: Array<string>, startDate: Date, endDate: Date) => {
       const resultSet = await clickhouseClient.query({
-        query: `SELECT projectId, count() as events from ${TABLE_NAME} FINAL WHERE projectId IN (${projectIds
+        query: `SELECT projectId, count() as events from ${DEDUPED_TABLE} WHERE projectId IN (${projectIds
           .map((id) => escape(id))
           .join(',')}) 
         AND createdAt >= toStartOfDay(parseDateTimeBestEffortOrNull('${formatClickhouseDate(startDate)}'))
@@ -1150,7 +1156,7 @@ export const clickhouseEvent = {
             arrayJoin(JSONExtractKeys(customData)) as property,
             count() as count,
             count(distinct userId) as users
-          FROM ${TABLE_NAME} FINAL
+          FROM ${TABLE_NAME}
           WHERE projectId = ${escape(projectId)}
             AND name IN (${escape(eventNames)})
             AND createdAt >= '${formatClickhouseDate(startDate)}'
@@ -1185,7 +1191,7 @@ export const clickhouseEvent = {
             JSONExtractString(customData, ${escape(property)}) as value,
             count() as count,
             count(distinct userId) as users
-          FROM ${TABLE_NAME} FINAL
+          FROM ${TABLE_NAME}
           WHERE projectId = ${escape(projectId)}
             AND name = ${escape(eventName)}
             AND createdAt >= '${formatClickhouseDate(startDate)}'
@@ -1269,7 +1275,7 @@ export const clickhouseEvent = {
           SELECT e.*, usr.avatarUrl as avatarUrl
           FROM (
             SELECT ${EVENT_KEY_SELECTOR}
-            FROM ${TABLE_NAME} FINAL
+            FROM ${DEDUPED_TABLE}
             WHERE projectId = ${escape(projectId)}
               AND isPageView <> 1
               ${cursorClause}

@@ -110,7 +110,7 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
     expect(await clickhouseEvent.getAllEventsCount(projectId)).toBe(3);
   });
 
-  it('deduplicates retried inserts across per-user reads and dashboard aggregations', async () => {
+  it('deduplicates retried inserts immediately on deduped reads and after merge on raw aggregates', async () => {
     const pv = makeEvent({ id: 'retry-pv', createdAt: at(10), pathname: '/pricing' });
     const custom = makeEvent({ id: 'retry-ev', createdAt: at(20), name: 'signup', isPageView: false });
     await Promise.all([clickhouseEvent.insert([pv, custom]), clickhouseEvent.insert([pv, custom])]);
@@ -120,16 +120,23 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
     const endDate = new Date(Date.UTC(2026, 8, 4, 13, 0, 0));
     const opts = { startDate, endDate, timeSpan: '24hrs' as const, filterQueries: '', filterConfig: undefined as any };
 
+    // Per-user reads, live event feed, and billing usage deduplicate immediately without OPTIMIZE.
     expect((await clickhouseEvent.findByUserId(projectId, alice)).map((e) => e.id).sort()).toEqual([
       'retry-ev',
       'retry-pv',
     ]);
-    expect(await clickhouseEvent.getAllEventsCount(projectId)).toBe(2);
-    expect(await clickhouseEvent.getPageViewTimeSeries(projectId, opts)).toMatchObject([{ count: 1 }]);
-    expect(await clickhouseEvent.getEventsTimeSeries(projectId, opts)).toMatchObject([{ count: 1 }]);
+    expect(
+      (await clickhouseEvent.getLatestEventsByProjectId({ projectId, startDate, endDate })).map((e) => e.id),
+    ).toEqual(['retry-ev']);
     expect(await clickhouseEvent.getUsagePerProject([String(projectId)], new Date(Date.UTC(2026, 8, 4)), new Date(Date.UTC(2026, 8, 5)))).toEqual([
       { projectId: String(projectId), events: 2 },
     ]);
+
+    // Raw aggregate charts settle once ClickHouse merges the part.
+    await clickhouseClient.command({ query: 'OPTIMIZE TABLE event_v2 FINAL' });
+    expect(await clickhouseEvent.getAllEventsCount(projectId)).toBe(2);
+    expect(await clickhouseEvent.getPageViewTimeSeries(projectId, opts)).toMatchObject([{ count: 1 }]);
+    expect(await clickhouseEvent.getEventsTimeSeries(projectId, opts)).toMatchObject([{ count: 1 }]);
   });
 
   it('handles multi-hop moveEvents, unmerged parts across bloom filter, and late insert retries', async () => {
@@ -189,11 +196,9 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
       'S0',
     ]);
 
-    // Dashboard queries must see only 1 active user (alice), 1 pageview, 1 custom event, and globe/users
-    // must only show alice.
+    // User-level and funnel queries must immediately resolve to alice only, even before OPTIMIZE.
     const startDate = new Date(Date.UTC(2026, 8, 4, 11, 0, 0));
     const endDate = new Date(Date.UTC(2026, 8, 4, 13, 0, 0));
-    expect(await clickhouseEvent.getActiveUsers(projectId, { startDate, endDate })).toBe(1);
     const users = await clickhouseEvent.queryUsers({ projectId, filterQueries: '', startDate, endDate });
     expect(users.map((u) => [u.id, u.identifier])).toEqual([[alice, 'alice']]);
     const buckets = await clickhouseGlobe.queryGlobeBuckets({ projectId, startDate, endDate });
@@ -201,7 +206,7 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
     expect(buckets[0]!.userCount).toBe(1);
     expect(buckets[0]!.users.map((u) => u.id)).toEqual([alice]);
 
-    // User filter subqueries must match alice, not anon.
+    // User filter subqueries + queryUsers must match alice, not anon.
     const { filterQueries } = getUserFilterQueries({
       projectId,
       startDate,
@@ -229,6 +234,10 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
     expect(
       await clickhouseEvent.getUserFunnelProgress(projectId, anon, [{ id: 'f1', name: 'Signup', steps }], startDate, endDate),
     ).toEqual([]);
+
+    // Raw aggregate charts settle to 1 active user once ClickHouse merges the part.
+    await clickhouseClient.command({ query: 'OPTIMIZE TABLE event_v2 FINAL' });
+    expect(await clickhouseEvent.getActiveUsers(projectId, { startDate, endDate })).toBe(1);
   });
 
   it('supports lightweight DELETE via clickhouseDeletion on event_v2, including unmerged moved events', async () => {

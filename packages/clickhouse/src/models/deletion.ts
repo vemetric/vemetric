@@ -1,5 +1,6 @@
 import type { ClickHouseClient } from '@clickhouse/client-web';
 import { formatClickhouseDate } from '@vemetric/common/date';
+import { escape } from 'sqlstring';
 import { clickhouseClient } from '../client';
 
 // Deleting analytics data (deleted projects, single users of a project) with lightweight deletes.
@@ -33,6 +34,8 @@ export const DELETION_TABLES = [
 const POLL_INTERVAL_MS = 5_000;
 const DEFAULT_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 const CHUNK_SIZE = 500;
+// Keep each explicit (createdAt, id) DELETE statement well under ClickHouse's 256 KiB default max_query_size.
+const EVENT_KEY_CHUNK_SIZE = 1_000;
 
 // Ids are numeric (UInt64), checked before they are inlined.
 const toUInt64List = (ids: Array<string | bigint>) => {
@@ -144,6 +147,51 @@ async function runStatements(statements: Array<{ table: string; sql: string }>, 
   await waitForMutations(Array.from(new Set(statements.map((statement) => statement.table))), since, timeoutMs);
 }
 
+/**
+ * Resolves the `(createdAt, id)` keys in `event_v2` whose latest revision currently belongs to
+ * `users` (and, when `before` is set, predates it). Deleting by explicit primary key masks every
+ * revision of those events across all parts — including older unmerged revisions still under a
+ * merged-away anonymous id — while leaving events that moved away to another user untouched and
+ * keeping the mutation 100% deterministic (safe on Replicated* engines without subqueries).
+ */
+async function buildEventV2UserDeleteStatements(
+  chunks: Array<Array<{ project: string; users: string; before?: string }>>,
+): Promise<Array<{ table: string; sql: string }>> {
+  const statements: Array<{ table: string; sql: string }> = [];
+  for (const chunk of chunks) {
+    for (const { project, users, before } of chunk) {
+      const beforeClause = before ? ` AND createdAt < toDateTime64('${before}', 3, 'UTC')` : '';
+      const keys = await query<{ createdAt: string; id: string }>(
+        `SELECT toString(createdAt) AS createdAt, id
+         FROM (
+           SELECT createdAt, id, userId
+           FROM event_v2
+           WHERE projectId = ${project}${beforeClause}
+             AND (createdAt, id) IN (
+               SELECT createdAt, id
+               FROM event_v2
+               WHERE projectId = ${project} AND userId IN (${users})${beforeClause}
+             )
+           ORDER BY revision DESC
+           LIMIT 1 BY createdAt, id
+         )
+         WHERE userId IN (${users})`,
+      );
+      for (let i = 0; i < keys.length; i += EVENT_KEY_CHUNK_SIZE) {
+        const tupleList = keys
+          .slice(i, i + EVENT_KEY_CHUNK_SIZE)
+          .map(({ createdAt, id }) => `(toDateTime64(${escape(createdAt)}, 3, 'UTC'), ${escape(id)})`)
+          .join(', ');
+        statements.push({
+          table: 'event_v2',
+          sql: `DELETE FROM \`event_v2\` WHERE projectId = ${project} AND (createdAt, id) IN (${tupleList})`,
+        });
+      }
+    }
+  }
+  return statements;
+}
+
 export const clickhouseDeletion = {
   checkTableList,
 
@@ -187,18 +235,21 @@ export const clickhouseDeletion = {
     if (chunkSize === 0) return;
 
     await checkTableList();
-    const statements = DELETION_TABLES.flatMap(({ table, userIdColumn, timeColumn }) =>
-      chunks.map((chunk) => ({
-        table,
-        sql: `DELETE FROM \`${table}\` WHERE ${chunk
-          .map(
-            ({ project, users, before }) =>
-              `(projectId = ${project} AND ${userIdColumn} IN (${users})` +
-              (before ? ` AND ${timeColumn} < toDateTime64('${before}', 3, 'UTC'))` : ')'),
-          )
-          .join(' OR ')}`,
-      })),
-    );
+    const statements = [
+      ...DELETION_TABLES.filter(({ table }) => table !== 'event_v2').flatMap(({ table, userIdColumn, timeColumn }) =>
+        chunks.map((chunk) => ({
+          table,
+          sql: `DELETE FROM \`${table}\` WHERE ${chunk
+            .map(
+              ({ project, users, before }) =>
+                `(projectId = ${project} AND ${userIdColumn} IN (${users})` +
+                (before ? ` AND ${timeColumn} < toDateTime64('${before}', 3, 'UTC'))` : ')'),
+            )
+            .join(' OR ')}`,
+        })),
+      ),
+      ...(await buildEventV2UserDeleteStatements(chunks)),
+    ];
     await runStatements(statements, timeoutMs);
   },
 

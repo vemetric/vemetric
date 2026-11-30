@@ -15,6 +15,8 @@ import { getFilterFunnelsData } from '../../utils/filter';
 import type {
   userEventsRequestSchema,
   userEventsResponseSchema,
+  userSessionsRequestSchema,
+  userSessionsResponseSchema,
   userSingleQuerySchema,
   usersListRequestSchema,
   usersListResponseSchema,
@@ -32,6 +34,8 @@ export type UserReference = z.output<typeof userSingleQuerySchema>;
 export type UserResult = z.output<typeof usersSingleResponseSchema>;
 export type UserEventsInput = z.output<typeof userEventsRequestSchema>;
 export type UserEventsResult = z.output<typeof userEventsResponseSchema>;
+export type UserSessionsInput = z.output<typeof userSessionsRequestSchema>;
+export type UserSessionsResult = z.output<typeof userSessionsResponseSchema>;
 
 /** First-touch attribution of a user, from the first visit stored on their user row (identified users only). */
 function toApiFirstVisit(firstVisit: Partial<ClickhouseUserFirstVisit> | null | undefined) {
@@ -227,6 +231,31 @@ export async function getUser({ project }: ApiServiceContext, userRef: UserRefer
   };
 }
 
+async function resolveUserId(projectId: bigint, userRef: UserReference): Promise<bigint> {
+  if (userRef.id !== undefined) {
+    const resolvedUserId = BigInt(userRef.id);
+    const [userRecord, latestEvent, latestSession] = await Promise.all([
+      clickhouseUser.findById(projectId, resolvedUserId),
+      clickhouseEvent.getLatestEventsByUserId({
+        projectId,
+        userId: resolvedUserId,
+        limit: 1,
+      }),
+      clickhouseSession.findLatestByUserId(projectId, resolvedUserId),
+    ]);
+    if (!userRecord && latestEvent.length === 0 && !latestSession) {
+      throw new ApiError(404, 'USER_NOT_FOUND', 'User not found');
+    }
+    return resolvedUserId;
+  }
+
+  const user = await clickhouseUser.findByIdentifier(projectId, userRef.identifier as string);
+  if (!user) {
+    throw new ApiError(404, 'USER_NOT_FOUND', 'User not found');
+  }
+  return user.id;
+}
+
 export async function getUserEvents(
   ctx: ApiServiceContext,
   userRef: UserReference,
@@ -237,28 +266,7 @@ export async function getUserEvents(
   const { timespan, startDate, endDate } = resolveApiDateRange(payload.dateRange);
   assertRetentionAllowed(ctx, { timespan, startDate });
 
-  let resolvedUserId: bigint | undefined;
-  if (userRef.id !== undefined) {
-    resolvedUserId = BigInt(userRef.id);
-    const [userRecord, latestEvent] = await Promise.all([
-      clickhouseUser.findById(projectId, resolvedUserId),
-      clickhouseEvent.getLatestEventsByUserId({
-        projectId,
-        userId: resolvedUserId,
-        limit: 1,
-      }),
-    ]);
-    if (!userRecord && latestEvent.length === 0) {
-      resolvedUserId = undefined;
-    }
-  } else {
-    const identifier = userRef.identifier!;
-    resolvedUserId = (await clickhouseUser.findByIdentifier(projectId, identifier))?.id;
-  }
-
-  if (resolvedUserId === undefined) {
-    throw new ApiError(404, 'USER_NOT_FOUND', 'User not found');
-  }
+  const resolvedUserId = await resolveUserId(projectId, userRef);
 
   const filterConfig = mapApiFilterConfig(payload.filters, payload.filtersOperator);
   const events = await clickhouseEvent.getLatestEventsByUserId({
@@ -271,58 +279,6 @@ export async function getUserEvents(
     endDate,
     filterConfig,
   });
-
-  const sessionDeviceById = new Map<string, { browser: string | null; os: string | null; deviceType: string | null }>();
-  for (const event of events) {
-    if (!event.sessionId) {
-      continue;
-    }
-    const existing = sessionDeviceById.get(event.sessionId) ?? {
-      browser: null,
-      os: null,
-      deviceType: null,
-    };
-    existing.browser ??= normalizeKnownValue(event.clientName);
-    existing.os ??= normalizeKnownValue(event.osName);
-    existing.deviceType ??= normalizeKnownValue(event.deviceType);
-    sessionDeviceById.set(event.sessionId, existing);
-  }
-
-  const sessionIds = new Set(sessionDeviceById.keys());
-  const rawSessions =
-    sessionIds.size > 0 ? await clickhouseSession.findByIds(projectId, resolvedUserId, sessionIds) : [];
-  const sessions = [...rawSessions]
-    .sort((a, b) => {
-      const endedDiff =
-        new Date(clickhouseDateToISO(b.endedAt)).getTime() - new Date(clickhouseDateToISO(a.endedAt)).getTime();
-      if (endedDiff !== 0) {
-        return endedDiff;
-      }
-      const startedDiff =
-        new Date(clickhouseDateToISO(b.startedAt)).getTime() - new Date(clickhouseDateToISO(a.startedAt)).getTime();
-      if (startedDiff !== 0) {
-        return startedDiff;
-      }
-      return a.id.localeCompare(b.id);
-    })
-    .map((session) => {
-      const device = sessionDeviceById.get(session.id);
-      return {
-        id: session.id,
-        startedAt: toApiTimestamp(session.startedAt) as string,
-        endedAt: toApiTimestamp(session.endedAt) as string,
-        duration: Number(session.duration ?? 0),
-        isOnline: isSessionOnline(session),
-        browser: device?.browser ?? null,
-        os: device?.os ?? null,
-        deviceType: device?.deviceType ?? null,
-        country: normalizeCountryCode(session.countryCode),
-        city: normalizeNullableString(session.city),
-        referrer: normalizeNullableString(session.referrer),
-        referrerUrl: normalizeNullableString(session.referrerUrl),
-        referrerType: normalizeNullableString(session.referrerType),
-      };
-    });
 
   return {
     period: {
@@ -344,6 +300,73 @@ export async function getUserEvents(
       hash: normalizeNullableString(event.urlHash),
       data: event.customData ?? {},
     })),
-    sessions,
+  };
+}
+
+export async function getUserSessions(
+  ctx: ApiServiceContext,
+  userRef: UserReference,
+  payload: UserSessionsInput,
+): Promise<UserSessionsResult> {
+  const projectId = BigInt(ctx.project.id);
+
+  const { timespan, startDate, endDate } = resolveApiDateRange(payload.dateRange);
+  assertRetentionAllowed(ctx, { timespan, startDate });
+
+  const resolvedUserId = await resolveUserId(projectId, userRef);
+
+  const rawSessions = await clickhouseSession.getLatestSessionsByUserId({
+    projectId,
+    userId: resolvedUserId,
+    limit: payload.limit,
+    offset: payload.offset,
+    startDate,
+    endDate,
+  });
+
+  const sessionIds = rawSessions.map((session) => session.id).filter(Boolean);
+  const summaries =
+    sessionIds.length > 0
+      ? await clickhouseEvent.getSessionSummariesByUserId(projectId, resolvedUserId, sessionIds)
+      : [];
+  const summaryBySessionId = new Map(summaries.map((summary) => [summary.sessionId, summary]));
+
+  return {
+    period: {
+      from: formatApiDate(startDate),
+      to: formatApiDate(endDate ?? new Date()),
+    },
+    pagination: {
+      limit: payload.limit,
+      offset: payload.offset,
+      returned: rawSessions.length,
+    },
+    sessions: rawSessions.map((session) => {
+      const summary = summaryBySessionId.get(session.id);
+      return {
+        id: session.id,
+        startedAt: toApiTimestamp(session.startedAt) as string,
+        endedAt: toApiTimestamp(session.endedAt) as string,
+        duration: Number(session.duration ?? 0),
+        isOnline: isSessionOnline(session),
+        pageviews: summary?.pageviews ?? 0,
+        events: summary?.events ?? 0,
+        browser: normalizeKnownValue(summary?.clientName),
+        os: normalizeKnownValue(summary?.osName),
+        deviceType: normalizeKnownValue(summary?.deviceType),
+        country: normalizeCountryCode(session.countryCode),
+        city: normalizeNullableString(session.city),
+        referrer: normalizeNullableString(session.referrer),
+        referrerUrl: normalizeNullableString(session.referrerUrl),
+        referrerType: normalizeNullableString(session.referrerType),
+        origin: normalizeNullableString(session.origin),
+        path: normalizeNullableString(session.pathname),
+        utmSource: normalizeNullableString(session.utmSource),
+        utmMedium: normalizeNullableString(session.utmMedium),
+        utmCampaign: normalizeNullableString(session.utmCampaign),
+        utmContent: normalizeNullableString(session.utmContent),
+        utmTerm: normalizeNullableString(session.utmTerm),
+      };
+    }),
   };
 }

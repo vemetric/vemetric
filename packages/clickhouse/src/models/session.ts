@@ -198,9 +198,11 @@ function candidateSessionIdsSubquery(projectId: bigint, userId: bigint, overlapF
 
 // Sessions active within [start, end]. Valid on raw revisions too: startedAt is immutable and
 // endedAt never decreases, so the current revision matches whenever an older one did.
-function sessionOverlapFilter(range?: { start: Date; end: Date }) {
+function sessionOverlapFilter(range?: { start?: Date; end?: Date }) {
   if (!range) return '';
-  return ` AND startedAt <= '${formatClickhouseDate(range.end)}' AND endedAt >= '${formatClickhouseDate(range.start)}'`;
+  const start = range.start ? ` AND endedAt >= '${formatClickhouseDate(range.start)}'` : '';
+  const end = range.end ? ` AND startedAt < '${formatClickhouseDate(range.end)}'` : '';
+  return start + end;
 }
 
 export function getOnlineSessionsByUserQuery(projectId: bigint) {
@@ -324,9 +326,33 @@ export const clickhouseSession = {
     userId: bigint,
     activeWithin?: { start: Date; end: Date },
   ): Promise<Array<ClickhouseSession>> => {
-    const overlap = sessionOverlapFilter(activeWithin);
+    const overlap = activeWithin
+      ? ` AND startedAt <= '${formatClickhouseDate(activeWithin.end)}' AND endedAt >= '${formatClickhouseDate(activeWithin.start)}'`
+      : '';
     const resultSet = await clickhouseClient.query({
       query: `SELECT ${SESSION_KEY_SELECTOR} FROM ${currentSessionRows(projectId, { ids: { subquery: candidateSessionIdsSubquery(projectId, userId, overlap) } })} WHERE userId=${escape(userId)}${overlap}`,
+      format: 'JSONEachRow',
+    });
+    const result = (await resultSet.json()) as Array<any>;
+    return result.map((row) => mapRowToSession(row));
+  },
+  getLatestSessionsByUserId: async (props: {
+    projectId: bigint;
+    userId: bigint;
+    limit?: number;
+    offset?: number;
+    startDate?: Date;
+    endDate?: Date;
+  }): Promise<Array<ClickhouseSession>> => {
+    const { projectId, userId, limit = 50, offset, startDate, endDate } = props;
+    const overlap = sessionOverlapFilter({ start: startDate, end: endDate });
+    const resultSet = await clickhouseClient.query({
+      query: `SELECT ${SESSION_KEY_SELECTOR}
+        FROM ${currentSessionRows(projectId, { ids: { subquery: candidateSessionIdsSubquery(projectId, userId, overlap) } })}
+        WHERE userId=${escape(userId)}${overlap}
+        ORDER BY endedAt DESC, startedAt DESC, id ASC
+        LIMIT ${escape(limit)}
+        ${offset !== undefined ? `OFFSET ${escape(offset)}` : ''}`,
       format: 'JSONEachRow',
     });
     const result = (await resultSet.json()) as Array<any>;

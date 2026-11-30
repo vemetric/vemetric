@@ -344,6 +344,65 @@ export const clickhouseEvent = {
     const result = (await resultSet.json()) as Array<any>;
     return result.map((row) => mapRowToEvent(row));
   },
+  getSessionSummariesByUserId: async (
+    projectId: bigint,
+    userId: bigint,
+    sessionIds: string[],
+  ): Promise<
+    Array<{
+      sessionId: string;
+      pageviews: number;
+      events: number;
+      clientName: string;
+      osName: string;
+      deviceType: string;
+    }>
+  > => {
+    if (sessionIds.length === 0) return [];
+    const resultSet = await clickhouseClient.query({
+      query: `
+        SELECT
+          sessionId,
+          countIf(isPageView = 1) as pageviews,
+          countIf(isPageView <> 1) as events,
+          argMaxIf(clientName, eventCreatedAt, clientName <> '' AND lowerUTF8(clientName) <> 'unknown') as clientName,
+          argMaxIf(osName, eventCreatedAt, osName <> '' AND lowerUTF8(osName) <> 'unknown') as osName,
+          argMaxIf(deviceType, eventCreatedAt, deviceType <> '' AND lowerUTF8(deviceType) <> 'unknown') as deviceType
+        FROM (
+          SELECT
+            sessionId,
+            any(isPageView) as isPageView,
+            any(clientName) as clientName,
+            any(osName) as osName,
+            any(deviceType) as deviceType,
+            max(createdAt) as eventCreatedAt
+          FROM ${TABLE_NAME}
+          WHERE projectId = ${escape(projectId)}
+            AND userId = ${escape(userId)}
+            AND sessionId IN (${sessionIds.map((id) => escape(id)).join(',')})
+          GROUP BY id, sessionId
+          HAVING sum(sign) > 0
+        )
+        GROUP BY sessionId`,
+      format: 'JSONEachRow',
+    });
+    const rows = (await resultSet.json()) as Array<{
+      sessionId: string;
+      pageviews: number | string;
+      events: number | string;
+      clientName: string;
+      osName: string;
+      deviceType: string;
+    }>;
+    return rows.map((row) => ({
+      sessionId: row.sessionId,
+      pageviews: Number(row.pageviews ?? 0),
+      events: Number(row.events ?? 0),
+      clientName: row.clientName ?? '',
+      osName: row.osName ?? '',
+      deviceType: row.deviceType ?? '',
+    }));
+  },
   getLatestEventsByUserId: async (props: {
     projectId: bigint;
     userId: bigint;

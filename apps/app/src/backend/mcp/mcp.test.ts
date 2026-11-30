@@ -17,10 +17,11 @@ const {
   getEventPropertiesMock,
   queryUsersMock,
   getLatestEventsByUserIdMock,
+  getSessionSummariesByUserIdMock,
   findUserByIdMock,
   findUserByIdentifierMock,
   findLatestSessionByUserIdMock,
-  findSessionsByIdsMock,
+  getLatestSessionsByUserIdMock,
   findAccessTokenMock,
   findConnectionMock,
   getUserOrganizationsWithProjectsMock,
@@ -35,10 +36,11 @@ const {
   getEventPropertiesMock: vi.fn(),
   queryUsersMock: vi.fn(),
   getLatestEventsByUserIdMock: vi.fn(),
+  getSessionSummariesByUserIdMock: vi.fn(),
   findUserByIdMock: vi.fn(),
   findUserByIdentifierMock: vi.fn(),
   findLatestSessionByUserIdMock: vi.fn(),
-  findSessionsByIdsMock: vi.fn(),
+  getLatestSessionsByUserIdMock: vi.fn(),
   findAccessTokenMock: vi.fn(),
   findConnectionMock: vi.fn(),
   getUserOrganizationsWithProjectsMock: vi.fn(),
@@ -75,6 +77,7 @@ vi.mock('clickhouse', async (importOriginal) => ({
     getEventProperties: getEventPropertiesMock,
     queryUsers: queryUsersMock,
     getLatestEventsByUserId: getLatestEventsByUserIdMock,
+    getSessionSummariesByUserId: getSessionSummariesByUserIdMock,
   },
   clickhouseUser: {
     findById: findUserByIdMock,
@@ -82,7 +85,7 @@ vi.mock('clickhouse', async (importOriginal) => ({
   },
   clickhouseSession: {
     findLatestByUserId: findLatestSessionByUserIdMock,
-    findByIds: findSessionsByIdsMock,
+    getLatestSessionsByUserId: getLatestSessionsByUserIdMock,
   },
 }));
 
@@ -238,6 +241,7 @@ describe('MCP server', () => {
         'list_event_properties',
         'list_users',
         'get_user',
+        'get_user_sessions',
         'get_user_events',
         'list_funnels',
         'get_funnel_results',
@@ -456,7 +460,7 @@ describe('MCP server', () => {
       });
     });
 
-    it('returns session metadata alongside events in get_user_events and forwards sessionId filter', async () => {
+    it('returns user sessions with metadata and event counts in get_user_sessions', async () => {
       const now = new Date();
       const activeStart = new Date(now.getTime() - 180_000).toISOString().replace('T', ' ').replace('Z', '');
       const activeEnd = new Date(now.getTime() - 10_000).toISOString().replace('T', ' ').replace('Z', '');
@@ -464,37 +468,7 @@ describe('MCP server', () => {
       const expectedActiveEnd = new Date(now.getTime() - 10_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
       (findUserByIdentifierMock as Mock).mockResolvedValue({ id: BigInt(7), identifier: 'u-7' });
-      (getLatestEventsByUserIdMock as Mock).mockResolvedValue([
-        {
-          id: 'evt-2',
-          sessionId: 'sess-live',
-          name: 'signup',
-          isPageView: false,
-          createdAt: activeStart,
-          origin: 'https://shop.example.com',
-          pathname: '/signup',
-          urlHash: '',
-          customData: { plan: 'pro' },
-          clientName: 'Unknown',
-          osName: 'Unknown',
-          deviceType: 'unknown',
-        },
-        {
-          id: 'evt-1',
-          sessionId: 'sess-live',
-          name: '$$pageView',
-          isPageView: true,
-          createdAt: activeStart,
-          origin: 'https://shop.example.com',
-          pathname: '/pricing',
-          urlHash: '',
-          customData: {},
-          clientName: 'Chrome',
-          osName: 'macOS',
-          deviceType: 'desktop',
-        },
-      ]);
-      (findSessionsByIdsMock as Mock).mockResolvedValue([
+      (getLatestSessionsByUserIdMock as Mock).mockResolvedValue([
         {
           id: 'sess-live',
           startedAt: activeStart,
@@ -505,6 +479,140 @@ describe('MCP server', () => {
           referrer: 'Google',
           referrerUrl: 'https://google.com',
           referrerType: 'search',
+          origin: 'https://shop.example.com',
+          pathname: '/pricing',
+          utmSource: 'google',
+          utmMedium: 'cpc',
+          utmCampaign: 'spring',
+          utmContent: '',
+          utmTerm: '',
+        },
+        {
+          id: 'sess-old',
+          startedAt: '2026-02-08 10:00:00',
+          endedAt: '2026-02-08 10:02:00',
+          duration: 120,
+          countryCode: '\0\0',
+          city: '',
+          referrer: '',
+          referrerUrl: '',
+          referrerType: 'none',
+          origin: '',
+          pathname: '',
+          utmSource: '',
+          utmMedium: '',
+          utmCampaign: '',
+          utmContent: '',
+          utmTerm: '',
+        },
+      ]);
+      (getSessionSummariesByUserIdMock as Mock).mockResolvedValue([
+        {
+          sessionId: 'sess-live',
+          pageviews: 3,
+          events: 1,
+          clientName: 'Chrome',
+          osName: 'macOS',
+          deviceType: 'desktop',
+        },
+        {
+          sessionId: 'sess-old',
+          pageviews: 1,
+          events: 0,
+          clientName: 'Unknown',
+          osName: '',
+          deviceType: 'unknown',
+        },
+      ]);
+      const client = await connect();
+
+      const result = await client.callTool({
+        name: 'get_user_sessions',
+        arguments: { projectId: shop.id, identifier: 'u-7', dateRange: '7days', limit: 10 },
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(getLatestSessionsByUserIdMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: BigInt(100),
+          userId: BigInt(7),
+          limit: 10,
+          offset: 0,
+        }),
+      );
+      expect(getSessionSummariesByUserIdMock).toHaveBeenCalledWith(BigInt(100), BigInt(7), ['sess-live', 'sess-old']);
+      expect(result.structuredContent).toMatchObject({
+        pagination: { limit: 10, offset: 0, returned: 2, hasMore: false },
+        sessions: [
+          {
+            id: 'sess-live',
+            startedAt: expectedActiveStart,
+            endedAt: expectedActiveEnd,
+            duration: 170,
+            isOnline: true,
+            pageviews: 3,
+            events: 1,
+            browser: 'Chrome',
+            os: 'macOS',
+            deviceType: 'desktop',
+            country: 'DE',
+            city: 'Berlin',
+            referrer: 'Google',
+            referrerUrl: 'https://google.com',
+            referrerType: 'search',
+            origin: 'https://shop.example.com',
+            path: '/pricing',
+            utmSource: 'google',
+            utmMedium: 'cpc',
+            utmCampaign: 'spring',
+            utmContent: null,
+            utmTerm: null,
+          },
+          {
+            id: 'sess-old',
+            duration: 120,
+            isOnline: false,
+            pageviews: 1,
+            events: 0,
+            browser: null,
+            os: null,
+            deviceType: null,
+            country: null,
+            city: null,
+            referrer: null,
+            referrerUrl: null,
+            referrerType: 'none',
+            origin: null,
+            path: null,
+          },
+        ],
+      });
+
+      (getSessionSummariesByUserIdMock as Mock).mockClear();
+      (getLatestSessionsByUserIdMock as Mock).mockResolvedValue([]);
+      const emptyResult = await client.callTool({
+        name: 'get_user_sessions',
+        arguments: { projectId: shop.id, identifier: 'u-7', dateRange: '7days' },
+      });
+
+      expect(emptyResult.isError).toBeFalsy();
+      expect(getSessionSummariesByUserIdMock).not.toHaveBeenCalled();
+      expect(emptyResult.structuredContent).toMatchObject({ sessions: [] });
+    });
+
+    it('forwards sessionId filter in get_user_events without embedding sessions', async () => {
+      (findUserByIdentifierMock as Mock).mockResolvedValue({ id: BigInt(7), identifier: 'u-7' });
+      (getLatestEventsByUserIdMock as Mock).mockResolvedValue([
+        {
+          id: 'evt-1',
+          sessionId: 'sess-live',
+          name: 'signup',
+          isPageView: false,
+          createdAt: '2026-02-09 10:00:00',
+          origin: 'https://shop.example.com',
+          pathname: '/signup',
+          urlHash: '',
+          customData: { plan: 'pro' },
         },
       ]);
       const client = await connect();
@@ -522,136 +630,11 @@ describe('MCP server', () => {
           sessionId: 'sess-live',
         }),
       );
-      expect(findSessionsByIdsMock).toHaveBeenCalledWith(BigInt(100), BigInt(7), new Set(['sess-live']));
       expect(result.structuredContent).toMatchObject({
-        pagination: { limit: 50, offset: 0, returned: 2, hasMore: false },
-        events: [
-          { sessionId: 'sess-live', name: 'signup', isPageView: false, path: '/signup', data: { plan: 'pro' } },
-          { sessionId: 'sess-live', name: '$$pageView', isPageView: true, path: '/pricing', data: {} },
-        ],
-        sessions: [
-          {
-            id: 'sess-live',
-            startedAt: expectedActiveStart,
-            endedAt: expectedActiveEnd,
-            duration: 170,
-            isOnline: true,
-            browser: 'Chrome',
-            os: 'macOS',
-            deviceType: 'desktop',
-            country: 'DE',
-            city: 'Berlin',
-            referrer: 'Google',
-            referrerUrl: 'https://google.com',
-            referrerType: 'search',
-          },
-        ],
+        pagination: { limit: 50, offset: 0, returned: 1, hasMore: false },
+        events: [{ sessionId: 'sess-live', name: 'signup', isPageView: false, path: '/signup', data: { plan: 'pro' } }],
       });
-    });
-
-    it('sorts sessions newest first and skips session lookups when no events match', async () => {
-      (findUserByIdentifierMock as Mock).mockResolvedValue({ id: BigInt(7), identifier: 'u-7' });
-      (getLatestEventsByUserIdMock as Mock).mockResolvedValue([
-        {
-          id: 'evt-2',
-          sessionId: 'sess-new',
-          name: '$$pageView',
-          isPageView: true,
-          createdAt: '2026-02-09 10:00:00',
-          origin: 'https://shop.example.com',
-          pathname: '/a',
-          urlHash: '',
-          customData: {},
-          clientName: 'Safari',
-          osName: 'iOS',
-          deviceType: 'mobile',
-        },
-        {
-          id: 'evt-1',
-          sessionId: 'sess-old',
-          name: '$$pageView',
-          isPageView: true,
-          createdAt: '2026-02-08 10:00:00',
-          origin: 'https://shop.example.com',
-          pathname: '/b',
-          urlHash: '',
-          customData: {},
-          clientName: 'Unknown',
-          osName: '',
-          deviceType: 'unknown',
-        },
-      ]);
-      // Return sessions out of order from ClickHouse to verify deterministic newest-first sorting
-      (findSessionsByIdsMock as Mock).mockResolvedValue([
-        {
-          id: 'sess-old',
-          startedAt: '2026-02-08 10:00:00',
-          endedAt: '2026-02-08 10:02:00',
-          duration: 120,
-          countryCode: '\0\0',
-          city: '',
-          referrer: '',
-          referrerUrl: '',
-          referrerType: 'none',
-        },
-        {
-          id: 'sess-new',
-          startedAt: '2026-02-09 10:00:00',
-          endedAt: '2026-02-09 10:05:00',
-          duration: 300,
-          countryCode: 'US',
-          city: 'Austin',
-          referrer: '',
-          referrerUrl: '',
-          referrerType: 'none',
-        },
-      ]);
-      const client = await connect();
-
-      const result = await client.callTool({
-        name: 'get_user_events',
-        arguments: { projectId: shop.id, identifier: 'u-7', dateRange: '7days' },
-      });
-
-      expect(result.isError).toBeFalsy();
-      expect(result.structuredContent).toMatchObject({
-        sessions: [
-          {
-            id: 'sess-new',
-            duration: 300,
-            isOnline: false,
-            browser: 'Safari',
-            os: 'iOS',
-            deviceType: 'mobile',
-            country: 'US',
-            city: 'Austin',
-          },
-          {
-            id: 'sess-old',
-            duration: 120,
-            isOnline: false,
-            browser: null,
-            os: null,
-            deviceType: null,
-            country: null,
-            city: null,
-            referrer: null,
-            referrerUrl: null,
-            referrerType: 'none',
-          },
-        ],
-      });
-
-      (findSessionsByIdsMock as Mock).mockClear();
-      (getLatestEventsByUserIdMock as Mock).mockResolvedValue([]);
-      const emptyResult = await client.callTool({
-        name: 'get_user_events',
-        arguments: { projectId: shop.id, identifier: 'u-7', dateRange: '7days' },
-      });
-
-      expect(emptyResult.isError).toBeFalsy();
-      expect(findSessionsByIdsMock).not.toHaveBeenCalled();
-      expect(emptyResult.structuredContent).toMatchObject({ events: [], sessions: [] });
+      expect(result.structuredContent).not.toHaveProperty('sessions');
     });
 
     it('validates filters of tools that only reference the filter format of query_analytics', async () => {
@@ -673,9 +656,10 @@ describe('MCP server', () => {
 
       // Only query_analytics carries the full filter schema (~5 KB), see createCompactFilters. The other tools describe
       // the filter shapes in text (~1 KB more), because clients like Claude.ai load tool definitions on demand. Raised
-      // from 27,500 for the firstVisit:* grouping tokens, which appear in both the groupBy and the orderBy enum, and from
-      // 28,000 for the explicit destructiveHint on every tool, which ChatGPT's app directory requires.
-      expect(JSON.stringify(tools).length).toBeLessThan(28_500);
+      // from 27,500 for the firstVisit:* grouping tokens, which appear in both the groupBy and the orderBy enum, from
+      // 28,000 for the explicit destructiveHint on every tool, which ChatGPT's app directory requires, and from 28,500
+      // for the dedicated get_user_sessions tool.
+      expect(JSON.stringify(tools).length).toBeLessThan(31_000);
       const listUsers = tools.find((tool) => tool.name === 'list_users');
       expect(listUsers?.inputSchema.properties?.filters).toMatchObject({
         items: { type: 'object', properties: { type: { type: 'string' } } },

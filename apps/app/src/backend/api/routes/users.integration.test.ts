@@ -73,6 +73,24 @@ async function postUserEvents(
   });
 }
 
+async function postUserSessions(
+  query: Record<string, string>,
+  body: unknown,
+  headers: {
+    Authorization: string;
+    'Content-Type': 'application/json';
+  },
+) {
+  const app = createPublicApi();
+  const search = new URLSearchParams(query);
+
+  return app.request(`/v1/users/sessions?${search.toString()}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  });
+}
+
 /** The first visits stored on the seeded user rows (see analytics.integration.seeding.ts). */
 const firstVisit = (
   firstSeenAt: string,
@@ -623,7 +641,7 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
     });
   });
 
-  it('returns events and session metadata for a user by id within dateRange', async () => {
+  it('returns events for a user by id within dateRange', async () => {
     const response = await postUserEvents(
       { id: '3' },
       {
@@ -695,23 +713,6 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
           data: {},
         },
       ],
-      sessions: [
-        {
-          id: `${isolated.projectId}_s3`,
-          startedAt: '2026-01-19T09:00:00Z',
-          endedAt: '2026-01-19T09:20:00Z',
-          duration: 120,
-          isOnline: false,
-          browser: 'Safari',
-          os: 'macOS',
-          deviceType: 'desktop',
-          country: 'US',
-          city: 'San Francisco',
-          referrer: 'Newsletter',
-          referrerUrl: 'https://newsletter.example.com',
-          referrerType: 'email',
-        },
-      ],
     });
   });
 
@@ -728,7 +729,6 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
     expect(matching.status).toBe(200);
     await expect(matching.json()).resolves.toMatchObject({
       pagination: { returned: 5 },
-      sessions: [{ id: `${isolated.projectId}_s3` }],
     });
 
     const nonMatching = await postUserEvents(
@@ -744,7 +744,119 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
     await expect(nonMatching.json()).resolves.toMatchObject({
       pagination: { returned: 0 },
       events: [],
-      sessions: [],
+    });
+  });
+
+  it('returns sessions with metadata and event counts for a user by id', async () => {
+    const response = await postUserSessions(
+      { id: '3' },
+      {
+        dateRange: ['2026-01-19T00:00:00Z', '2026-01-19T23:59:59Z'],
+      },
+      isolated.authHeaders,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      period: {
+        from: '2026-01-19T00:00:00Z',
+        to: '2026-01-19T23:59:59Z',
+      },
+      pagination: {
+        limit: 100,
+        offset: 0,
+        returned: 1,
+      },
+      sessions: [
+        {
+          id: `${isolated.projectId}_s3`,
+          startedAt: '2026-01-19T09:00:00Z',
+          endedAt: '2026-01-19T09:20:00Z',
+          duration: 120,
+          isOnline: false,
+          pageviews: 3,
+          events: 2,
+          browser: 'Safari',
+          os: 'macOS',
+          deviceType: 'desktop',
+          country: 'US',
+          city: 'San Francisco',
+          referrer: 'Newsletter',
+          referrerUrl: 'https://newsletter.example.com',
+          referrerType: 'email',
+          origin: 'https://example.com',
+          path: '/',
+          utmSource: 'newsletter',
+          utmMedium: 'email',
+          utmCampaign: 'jan_push',
+          utmContent: 'button',
+          utmTerm: 'metrics',
+        },
+      ],
+    });
+  });
+
+  it('returns sessions for a user by identifier and for anonymous users by id', async () => {
+    const byIdentifier = await postUserSessions(
+      { identifier: 'user-1' },
+      {
+        dateRange: ['2026-01-18T00:00:00Z', '2026-01-18T23:59:59Z'],
+      },
+      isolated.authHeaders,
+    );
+
+    expect(byIdentifier.status).toBe(200);
+    await expect(byIdentifier.json()).resolves.toMatchObject({
+      pagination: { returned: 1 },
+      sessions: [
+        {
+          id: `${isolated.projectId}_s1`,
+          duration: 60,
+          pageviews: 1,
+          events: 1,
+          browser: 'Chrome',
+          os: 'macOS',
+          deviceType: 'desktop',
+        },
+      ],
+    });
+
+    const anonymous = await postUserSessions({ id: '5' }, { dateRange: '30days' }, isolated.authHeaders);
+
+    expect(anonymous.status).toBe(200);
+    await expect(anonymous.json()).resolves.toMatchObject({
+      pagination: { returned: 1 },
+      sessions: [
+        {
+          id: `${isolated.projectId}_s5`,
+          startedAt: '2025-12-25T08:00:00Z',
+          endedAt: '2025-12-25T08:03:00Z',
+          duration: 45,
+          pageviews: 1,
+          events: 0,
+          country: 'DE',
+          city: 'Berlin',
+          referrer: null,
+          referrerUrl: null,
+          referrerType: 'none',
+        },
+      ],
+    });
+  });
+
+  it('returns 404 when retrieving sessions for unknown identifier', async () => {
+    const response = await postUserSessions(
+      { identifier: 'does-not-exist@example.com' },
+      { dateRange: '30days' },
+      isolated.authHeaders,
+    );
+
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toEqual({
+      error: {
+        code: 'USER_NOT_FOUND',
+        message: 'User not found',
+      },
     });
   });
 

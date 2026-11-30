@@ -322,6 +322,14 @@ export const apiUserSessionSchema = z
       description: 'Whether the session is currently active.',
       example: false,
     }),
+    pageviews: z.number().int().min(0).openapi({
+      description: 'Number of pageview events in the session.',
+      example: 3,
+    }),
+    events: z.number().int().min(0).openapi({
+      description: 'Number of custom (non-pageview) events in the session.',
+      example: 2,
+    }),
     browser: z.string().nullable().openapi({
       description: 'Browser name detected for the session, or `null` when unknown.',
       example: 'Chrome',
@@ -353,6 +361,34 @@ export const apiUserSessionSchema = z
     referrerType: z.string().nullable().openapi({
       description: 'Referrer category/type, with the same values as the `referrerType` filter.',
       example: 'search',
+    }),
+    origin: z.string().nullable().openapi({
+      description: 'Entry page URL origin, or `null` when unavailable.',
+      example: 'https://example.com',
+    }),
+    path: z.string().nullable().openapi({
+      description: 'Entry page URL path, or `null` when unavailable.',
+      example: '/pricing',
+    }),
+    utmSource: z.string().nullable().openapi({
+      description: 'UTM source of the session.',
+      example: 'google',
+    }),
+    utmMedium: z.string().nullable().openapi({
+      description: 'UTM medium of the session.',
+      example: 'cpc',
+    }),
+    utmCampaign: z.string().nullable().openapi({
+      description: 'UTM campaign of the session.',
+      example: 'spring_launch',
+    }),
+    utmContent: z.string().nullable().openapi({
+      description: 'UTM content of the session.',
+      example: 'hero_cta',
+    }),
+    utmTerm: z.string().nullable().openapi({
+      description: 'UTM term of the session.',
+      example: 'web analytics',
     }),
   })
   .openapi({
@@ -391,10 +427,68 @@ export const userEventsResponseSchema = z
     events: z.array(apiEventItemSchema).openapi({
       description: 'List of user events for the requested page.',
     }),
-    sessions: z.array(apiUserSessionSchema).openapi({
-      description: 'Metadata for the sessions referenced by the returned events, newest first.',
-    }),
   })
   .openapi({
     description: 'Successful user events response payload.',
+  });
+
+export const userSessionsRequestSchema = z
+  .object({
+    dateRange: apiDateRangeSchema,
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(1000)
+      .default(100)
+      .openapi({ description: 'Limits the number of returned sessions. Max value is 1000.' }),
+    offset: z
+      .number()
+      .int()
+      .min(0)
+      .default(0)
+      .openapi({ description: 'Number of sessions to skip from the start of the result set.' }),
+  })
+  .superRefine((data, ctx) => {
+    checkDateRangeOrder(data.dateRange, ctx);
+  })
+  .openapi({
+    description: 'Request payload for querying one user’s sessions.',
+  });
+
+export const userSessionsResponseSchema = z
+  .object({
+    period: z
+      .object({
+        from: apiTimestampSchema.openapi({
+          description: 'Resolved UTC start timestamp for the sessions query window.',
+        }),
+        to: apiTimestampSchema.openapi({
+          description: 'Resolved UTC end timestamp for the sessions query window.',
+        }),
+      })
+      .openapi({
+        description: 'Resolved query period.',
+      }),
+    pagination: z
+      .object({
+        limit: z.number().int().min(1).openapi({
+          description: 'Applied row limit.',
+        }),
+        offset: z.number().int().min(0).openapi({
+          description: 'Applied row offset.',
+        }),
+        returned: z.number().int().min(0).openapi({
+          description: 'Number of session rows returned in `sessions`.',
+        }),
+      })
+      .openapi({
+        description: 'Pagination metadata.',
+      }),
+    sessions: z.array(apiUserSessionSchema).openapi({
+      description: 'List of user sessions for the requested page, newest first.',
+    }),
+  })
+  .openapi({
+    description: 'Successful user sessions response payload.',
   });

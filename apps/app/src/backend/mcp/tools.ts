@@ -8,13 +8,18 @@ import { apiEventFilterSchema, apiFilterSchema } from '../api/schemas/api-filter
 import { eventPropertiesRequestSchema } from '../api/schemas/event-properties';
 import { filterValuesRequestSchema } from '../api/schemas/filter-values';
 import { funnelIdSchema, funnelResultsRequestSchema } from '../api/schemas/funnels';
-import { userEventsRequestSchema, userSingleQuerySchema, usersListRequestSchema } from '../api/schemas/users';
+import {
+  userEventsRequestSchema,
+  userSessionsRequestSchema,
+  userSingleQuerySchema,
+  usersListRequestSchema,
+} from '../api/schemas/users';
 import { queryAnalytics } from '../api/services/analytics';
 import { listEventProperties } from '../api/services/event-properties';
 import { getFilterValues } from '../api/services/filter-values';
 import { getFunnelResults, listFunnels } from '../api/services/funnels';
 import { getProject, listProjects } from '../api/services/project';
-import { getUser, getUserEvents, listUsers } from '../api/services/users';
+import { getUser, getUserEvents, getUserSessions, listUsers } from '../api/services/users';
 import { formatApiDay } from '../api/utils/date';
 import { FREE_PLAN_RETENTION_DAYS } from '../utils/retention';
 
@@ -292,11 +297,39 @@ export function registerTools(server: McpServer, caller: McpCaller) {
   );
 
   server.registerTool(
+    'get_user_sessions',
+    {
+      title: 'Get user sessions',
+      description:
+        "List one user's sessions, newest first: start/end times, duration, online status (isOnline), pageview/event counts, browser/OS/device, location, referrer, entry page and UTMs. Identify the user by id or identifier; pass a session id to get_user_events to inspect its events.",
+      inputSchema: userSessionsRequestSchema
+        .safeExtend({
+          projectId,
+          ...userReference,
+          dateRange,
+          limit: limit(20, 'sessions'),
+          offset,
+        })
+        .superRefine((data, ctx) => {
+          if ((data.id === undefined) === (data.identifier === undefined)) {
+            ctx.addIssue({ code: 'custom', path: ['id'], message: 'Provide exactly one of id or identifier' });
+          }
+        }),
+      annotations,
+    },
+    (input) =>
+      runProjectTool({ tool: 'get_user_sessions', caller, input }, async (ctx) => {
+        const { period, pagination, sessions } = await getUserSessions(ctx, input, input);
+        return { period, pagination: withHasMore(pagination), sessions };
+      }),
+  );
+
+  server.registerTool(
     'get_user_events',
     {
       title: 'Get user events',
       description:
-        "List one user's events (pageviews and custom events), newest first, plus metadata for their sessions (timestamps, duration, isOnline, browser/OS/device, location, referrer). Identify the user by id or identifier; optionally filter by sessionId.",
+        "List one user's events (pageviews and custom events), newest first, e.g. to see what someone did. Identify the user by id or identifier; optionally filter to one session with sessionId (from get_user_sessions).",
       inputSchema: userEventsRequestSchema
         .safeExtend({
           projectId,
@@ -320,8 +353,8 @@ export function registerTools(server: McpServer, caller: McpCaller) {
     },
     (input) =>
       runProjectTool({ tool: 'get_user_events', caller, input }, async (ctx) => {
-        const { period, pagination, events, sessions } = await getUserEvents(ctx, input, input);
-        return { period, pagination: withHasMore(pagination), events, sessions };
+        const { period, pagination, events } = await getUserEvents(ctx, input, input);
+        return { period, pagination: withHasMore(pagination), events };
       }),
   );
 

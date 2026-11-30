@@ -5,12 +5,14 @@ import { commonErrorResponses, errorResponses, projectRequestHeaders, rateLimitR
 import {
   userEventsRequestSchema,
   userEventsResponseSchema,
+  userSessionsRequestSchema,
+  userSessionsResponseSchema,
   userSingleQuerySchema,
   usersListRequestSchema,
   usersListResponseSchema,
   usersSingleResponseSchema,
 } from '../schemas/users';
-import { getUser, getUserEvents, listUsers } from '../services/users';
+import { getUser, getUserEvents, getUserSessions, listUsers } from '../services/users';
 import type { PublicApiHonoEnv } from '../types';
 
 const usersListRoute = createRoute({
@@ -111,6 +113,42 @@ const userEventsRoute = createRoute({
   },
 });
 
+const userSessionsRoute = createRoute({
+  method: 'post',
+  path: '/v1/users/sessions',
+  operationId: 'listUserSessions',
+  tags: ['Users'],
+  summary: 'List user sessions',
+  description: 'Returns sessions for one user within a specified date range, newest first.',
+  middleware: requireProject,
+  request: {
+    headers: projectRequestHeaders,
+    query: userSingleQuerySchema,
+    body: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: userSessionsRequestSchema,
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Success',
+      headers: rateLimitResponseHeaders,
+      content: {
+        'application/json': {
+          schema: userSessionsResponseSchema,
+        },
+      },
+    },
+    403: errorResponses.forbidden,
+    404: errorResponses.userNotFound,
+    ...commonErrorResponses,
+  },
+});
+
 export function registerUserRoutes(api: OpenAPIHono<PublicApiHonoEnv>) {
   api.openapi(usersListRoute, async ({ req, json, var: vars }) => {
     return json(await listUsers(vars, req.valid('json')), 200);
@@ -122,5 +160,9 @@ export function registerUserRoutes(api: OpenAPIHono<PublicApiHonoEnv>) {
 
   api.openapi(userEventsRoute, async ({ req, json, var: vars }) => {
     return json(await getUserEvents(vars, req.valid('query'), req.valid('json')), 200);
+  });
+
+  api.openapi(userSessionsRoute, async ({ req, json, var: vars }) => {
+    return json(await getUserSessions(vars, req.valid('query'), req.valid('json')), 200);
   });
 }

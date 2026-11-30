@@ -1,7 +1,13 @@
 import { z } from '@hono/zod-openapi';
 import { sortDirectionSchema } from '@vemetric/common/sort';
 import { apiFilterSchema, apiEventFilterSchema, apiFiltersOperatorSchema, eventApiFilterSchema } from './api-filters';
-import { apiDateRangeSchema, apiTimestampSchema, checkDateRangeOrder } from './common';
+import {
+  apiDateRangeSchema,
+  apiLocationFields,
+  apiTimestampSchema,
+  apiVisitAttributionFields,
+  checkDateRangeOrder,
+} from './common';
 import { apiEventItemSchema } from './event';
 
 const usersOrderByFieldSchema = z.enum(['lastSeenAt', 'displayName', 'identifier', 'country']).openapi({
@@ -48,29 +54,10 @@ const usersOrderBySchema = z
     ],
   });
 
-const nullableFirstVisitString = (description: string, example: string) =>
-  z.string().nullable().openapi({ description, example });
-
-const userFirstVisitSchema = z
-  .object({
-    referrer: nullableFirstVisitString('Referrer of the first visit, `null` without one.', 'Google'),
-    referrerUrl: nullableFirstVisitString('Referrer URL of the first visit.', 'https://www.google.com/'),
-    referrerType: nullableFirstVisitString(
-      'Referrer type of the first visit, with the same values as the `referrerType` filter.',
-      'search',
-    ),
-    origin: nullableFirstVisitString('Origin of the page the user entered on.', 'https://example.com'),
-    path: nullableFirstVisitString('Path of the page the user entered on.', '/pricing'),
-    utmSource: nullableFirstVisitString('UTM source of the first visit.', 'newsletter'),
-    utmMedium: nullableFirstVisitString('UTM medium of the first visit.', 'email'),
-    utmCampaign: nullableFirstVisitString('UTM campaign of the first visit.', 'spring_launch'),
-    utmContent: nullableFirstVisitString('UTM content of the first visit.', 'hero_cta'),
-    utmTerm: nullableFirstVisitString('UTM term of the first visit.', 'web analytics'),
-  })
-  .openapi({
-    description:
-      "The user's first visit ever (first-touch attribution): where they came from and which page they entered on. It can be before the selected period. `null` for anonymous users (Vemetric stores the first visit when a user is identified) and for users without a pageview.",
-  });
+const userFirstVisitSchema = z.object(apiVisitAttributionFields).openapi({
+  description:
+    "The user's first visit ever (first-touch attribution): where they came from and which page they entered on. It can be before the selected period. `null` for anonymous users (Vemetric stores the first visit when a user is identified) and for users without a pageview.",
+});
 
 export const userListItemSchema = z
   .object({
@@ -86,16 +73,13 @@ export const userListItemSchema = z
       description: 'User display name if available.',
       example: 'John Doe',
     }),
-    country: z.string().nullable().openapi({
-      description: 'ISO-3166 alpha-2 country code, or `null` when unknown.',
-      example: 'US',
-    }),
-    city: z.string().nullable().openapi({
-      description: 'User city, or `null` when unknown.',
-      example: 'Berlin',
-    }),
+    ...apiLocationFields,
     lastSeenAt: apiTimestampSchema.nullable().openapi({
-      description: 'UTC timestamp of the latest activity for this user within the selected period.',
+      description: 'UTC timestamp of the latest event or session activity for this user within the selected period.',
+    }),
+    isOnline: z.boolean().openapi({
+      description: 'Whether the user is currently online based on recent session activity.',
+      example: true,
     }),
     firstSeenAt: apiTimestampSchema.nullable().openapi({
       description:
@@ -257,6 +241,16 @@ export const usersSingleResponseSchema = z
 export const userEventsRequestSchema = z
   .object({
     dateRange: apiDateRangeSchema,
+    sessionId: z
+      .string()
+      .trim()
+      .min(1, 'sessionId must not be empty')
+      .max(200, 'sessionId can be at most 200 characters')
+      .optional()
+      .openapi({
+        description: 'Optional session ID to return only events belonging to that session.',
+        example: 'sess_123',
+      }),
     filters: z
       .array(apiEventFilterSchema)
       .optional()
@@ -286,6 +280,53 @@ export const userEventsRequestSchema = z
   })
   .openapi({
     description: 'Request payload for querying one user’s events.',
+  });
+
+export const apiUserSessionSchema = z
+  .object({
+    id: z.string().openapi({
+      description: 'Session ID.',
+      example: 'sess_123',
+    }),
+    startedAt: apiTimestampSchema.openapi({
+      description: 'UTC timestamp when the session started.',
+    }),
+    endedAt: apiTimestampSchema.openapi({
+      description: 'UTC timestamp of the latest recorded activity in the session.',
+    }),
+    duration: z.number().openapi({
+      description: 'Session duration in seconds.',
+      example: 120,
+    }),
+    isOnline: z.boolean().openapi({
+      description: 'Whether the session is currently active.',
+      example: false,
+    }),
+    pageviews: z.number().int().min(0).openapi({
+      description: 'Number of pageview events in the session.',
+      example: 3,
+    }),
+    events: z.number().int().min(0).openapi({
+      description: 'Number of custom (non-pageview) events in the session.',
+      example: 2,
+    }),
+    browser: z.string().nullable().openapi({
+      description: 'Browser name detected for the session, or `null` when unknown.',
+      example: 'Chrome',
+    }),
+    os: z.string().nullable().openapi({
+      description: 'Operating system detected for the session, or `null` when unknown.',
+      example: 'macOS',
+    }),
+    deviceType: z.string().nullable().openapi({
+      description: 'Device type detected for the session, or `null` when unknown.',
+      example: 'desktop',
+    }),
+    ...apiLocationFields,
+    ...apiVisitAttributionFields,
+  })
+  .openapi({
+    description: 'Session metadata for a user session.',
   });
 
 export const userEventsResponseSchema = z
@@ -323,4 +364,65 @@ export const userEventsResponseSchema = z
   })
   .openapi({
     description: 'Successful user events response payload.',
+  });
+
+export const userSessionsRequestSchema = z
+  .object({
+    dateRange: apiDateRangeSchema,
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(1000)
+      .default(100)
+      .openapi({ description: 'Limits the number of returned sessions. Max value is 1000.' }),
+    offset: z
+      .number()
+      .int()
+      .min(0)
+      .default(0)
+      .openapi({ description: 'Number of sessions to skip from the start of the result set.' }),
+  })
+  .superRefine((data, ctx) => {
+    checkDateRangeOrder(data.dateRange, ctx);
+  })
+  .openapi({
+    description: 'Request payload for querying one user’s sessions.',
+  });
+
+export const userSessionsResponseSchema = z
+  .object({
+    period: z
+      .object({
+        from: apiTimestampSchema.openapi({
+          description: 'Resolved UTC start timestamp for the sessions query window.',
+        }),
+        to: apiTimestampSchema.openapi({
+          description: 'Resolved UTC end timestamp for the sessions query window.',
+        }),
+      })
+      .openapi({
+        description: 'Resolved query period.',
+      }),
+    pagination: z
+      .object({
+        limit: z.number().int().min(1).openapi({
+          description: 'Applied row limit.',
+        }),
+        offset: z.number().int().min(0).openapi({
+          description: 'Applied row offset.',
+        }),
+        returned: z.number().int().min(0).openapi({
+          description: 'Number of session rows returned in `sessions`.',
+        }),
+      })
+      .openapi({
+        description: 'Pagination metadata.',
+      }),
+    sessions: z.array(apiUserSessionSchema).openapi({
+      description: 'List of user sessions for the requested page, newest first.',
+    }),
+  })
+  .openapi({
+    description: 'Successful user sessions response payload.',
   });

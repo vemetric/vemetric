@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  clickhouseSession,
   getEffectiveLastSeenExpression,
   getOnlineSessionsByUserQuery,
   isSessionOnline,
@@ -54,5 +55,11 @@ describe('getEffectiveLastSeenExpression', () => {
     expect(getEffectiveLastSeenExpression('u.maxEventCreatedAt', new Date('2026-07-21T12:00:00.000Z'))).toBe(
       "if(coalesce(s.isOnline, 0) = 1 AND coalesce(s.lastSessionEndedAt, u.maxEventCreatedAt) < '2026-07-21 12:00:00.000', greatest(u.maxEventCreatedAt, coalesce(s.lastSessionEndedAt, u.maxEventCreatedAt)), u.maxEventCreatedAt)",
     );
+  });
+});
+
+describe('findLatestEndedAtByUserIds', () => {
+  it('returns an empty map without querying when userIds is empty', async () => {
+    await expect(clickhouseSession.findLatestEndedAtByUserIds(BigInt(42), [])).resolves.toEqual(new Map());
   });
 });

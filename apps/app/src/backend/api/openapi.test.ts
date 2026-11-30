@@ -61,6 +61,7 @@ describe('public API OpenAPI spec', () => {
       'post /v1/users': 'listUsers',
       'get /v1/users/single': 'getUser',
       'post /v1/users/events': 'listUserEvents',
+      'post /v1/users/sessions': 'listUserSessions',
       'get /v1/funnels': 'listFunnels',
       'post /v1/funnels/{id}': 'getFunnelResults',
     });
@@ -179,6 +180,7 @@ describe('public API OpenAPI spec', () => {
       listFunnels: '#/components/responses/ProjectNotFound',
       getUser: '#/components/responses/UserNotFound',
       listUserEvents: '#/components/responses/UserNotFound',
+      listUserSessions: '#/components/responses/UserNotFound',
       getFunnelResults: '#/components/responses/FunnelNotFound',
     });
   });

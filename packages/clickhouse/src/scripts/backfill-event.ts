@@ -28,15 +28,73 @@ const verifyOnly = hasFlag('--verify-only');
 const partitions = flagValues('--partition=');
 const fromPartition = flagValues('--from-partition=')[0];
 
-const client = createClient({
-  database: process.env.CH_MIGRATIONS_DB ?? process.env.CLICKHOUSE_DB ?? 'vemetric',
-  host: process.env.CH_MIGRATIONS_HOST ?? process.env.CLICKHOUSE_HOST ?? 'http://localhost:8123',
-  username: process.env.CH_MIGRATIONS_USER ?? process.env.CLICKHOUSE_USER ?? 'default',
-  password: process.env.CH_MIGRATIONS_PASSWORD ?? process.env.CLICKHOUSE_PASSWORD ?? '',
-  request_timeout: 30 * 60 * 1000,
-});
+const database = process.env.CH_MIGRATIONS_DB ?? process.env.CLICKHOUSE_DB ?? 'vemetric';
+const url = process.env.CH_MIGRATIONS_HOST ?? process.env.CLICKHOUSE_HOST ?? 'http://localhost:8123';
+const username = process.env.CH_MIGRATIONS_USER ?? process.env.CLICKHOUSE_USER ?? 'default';
+
+function promptSecret(promptText: string): Promise<string> {
+  return new Promise((resolve) => {
+    const { stdin, stdout } = process;
+    stdout.write(promptText);
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding('utf8');
+
+    let value = '';
+    const cleanup = () => {
+      stdin.setRawMode(false);
+      stdin.pause();
+      stdin.off('data', onData);
+      stdout.write('\n');
+    };
+
+    const onData = (chunk: string) => {
+      // Strip bracketed-paste markers if the terminal wraps pasted text.
+      const cleaned = chunk.replaceAll('\u001b[200~', '').replaceAll('\u001b[201~', '');
+      for (const ch of cleaned) {
+        if (ch === '\r' || ch === '\n') {
+          cleanup();
+          resolve(value);
+          return;
+        }
+        if (ch === '\u0003') {
+          cleanup();
+          process.exit(130);
+        }
+        if (ch === '\u007f' || ch === '\b') {
+          value = value.slice(0, -1);
+        } else {
+          value += ch;
+        }
+      }
+    };
+
+    stdin.on('data', onData);
+  });
+}
 
 async function main() {
+  console.log(`Target: ${url} (db: ${database}, user: ${username})`);
+  const envPassword = process.env.CH_MIGRATIONS_PASSWORD ?? process.env.CLICKHOUSE_PASSWORD;
+  const password =
+    envPassword !== undefined
+      ? envPassword
+      : process.stdin.isTTY
+        ? await promptSecret('ClickHouse password: ')
+        : '';
+
+  const client = createClient({
+    database,
+    url,
+    username,
+    password,
+    request_timeout: 30 * 60 * 1000,
+    clickhouse_settings: {
+      send_progress_in_http_headers: 1,
+      http_headers_progress_interval_ms: '30000',
+    },
+  });
+
   try {
     const result = await backfillEvents(client, {
       writersStopped,

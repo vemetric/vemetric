@@ -152,6 +152,8 @@ const options = {
     ipAddress: {
       // Behind Cloudflare + Coolify/Traefik, `x-forwarded-for` contains multiple hops which Better Auth rejects without
       // `trustedProxies`, causing all requests to fall back to a single shared rate-limit bucket.
+      // Assumes the origin (Traefik) only accepts traffic from Cloudflare IPs so `cf-connecting-ip` cannot be spoofed
+      // directly; self-hosted deployments outside Cloudflare should make sure this header is stripped or overridden.
       ipAddressHeaders: ['cf-connecting-ip', 'x-real-ip', 'x-forwarded-for'],
     },
     crossSubDomainCookies: {

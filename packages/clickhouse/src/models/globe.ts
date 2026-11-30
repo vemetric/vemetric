@@ -2,7 +2,7 @@ import { formatClickhouseDate } from '@vemetric/common/date';
 import { escape } from 'sqlstring';
 import { clickhouseClient } from '../client';
 import { GLOBE_H3_RESOLUTION } from '../consts';
-import { getEffectiveLastSeenExpression, getUserSessionActivityQuery } from './session';
+import { getEffectiveLastSeenExpression, getOnlineSessionsByUserQuery } from './session';
 import { withSpan } from '../utils/with-span';
 
 const TABLE_NAME = 'event';
@@ -63,7 +63,7 @@ function getGlobeLocatedUsersQuery(props: { projectId: bigint; startDate?: Date;
               HAVING countIf(eventLatitude IS NOT NULL AND eventLongitude IS NOT NULL) > 0
             ) u
             LEFT ANY JOIN (
-              ${getUserSessionActivityQuery(projectId, { startDate, endDate })}
+              ${getOnlineSessionsByUserQuery(projectId)}
             ) s ON u.userId = s.userId
             LEFT JOIN (
               SELECT id, argMax(avatarUrl, updatedAt) as avatarUrl

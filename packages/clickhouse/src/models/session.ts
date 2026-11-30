@@ -225,52 +225,10 @@ export function getOnlineSessionsByUserQuery(projectId: bigint) {
   `;
 }
 
-export function getUserSessionActivityQuery(projectId: bigint, options: { startDate?: Date; endDate?: Date } = {}) {
-  const { startDate, endDate } = options;
-
-  if (endDate) {
-    const formattedEndDate = formatClickhouseDate(endDate);
-    return `
-      SELECT
-        userId,
-        max(if(endedAt < '${formattedEndDate}', endedAt, NULL)) as lastSessionEndedAt,
-        max(isOnline) as isOnline
-      FROM (
-        SELECT userId, endedAt, toUInt8(0) as isOnline
-        FROM ${TABLE_NAME} FINAL
-        WHERE projectId = ${escape(projectId)}
-          ${startDate ? `AND endedAt >= '${formatClickhouseDate(startDate)}'` : ''}
-          AND startedAt < '${formattedEndDate}'
-          AND deleted = 0
-        UNION ALL
-        SELECT userId, lastSessionEndedAt as endedAt, isOnline
-        FROM (
-          ${getOnlineSessionsByUserQuery(projectId)}
-        )
-      )
-      GROUP BY userId
-    `;
-  }
-
-  return `
-    SELECT
-      userId,
-      maxOrNull(endedAt) as lastSessionEndedAt,
-      max(toUInt8(endedAt >= ${ONLINE_USERS_INTERVAL_QUERY})) as isOnline
-    FROM ${TABLE_NAME} FINAL
-    WHERE projectId = ${escape(projectId)}
-      ${startDate ? `AND (endedAt >= '${formatClickhouseDate(startDate)}' OR endedAt >= ${ONLINE_USERS_INTERVAL_QUERY})` : ''}
-      AND deleted = 0
-    GROUP BY userId
-  `;
-}
-
 export function getEffectiveLastSeenExpression(eventTimestampColumn: string, endDate?: Date) {
   const sessionEndedAt = `coalesce(s.lastSessionEndedAt, ${eventTimestampColumn})`;
-  if (endDate) {
-    return `if(${sessionEndedAt} < '${formatClickhouseDate(endDate)}', greatest(${eventTimestampColumn}, ${sessionEndedAt}), ${eventTimestampColumn})`;
-  }
-  return `greatest(${eventTimestampColumn}, ${sessionEndedAt})`;
+  const endDateCondition = endDate ? ` AND ${sessionEndedAt} < '${formatClickhouseDate(endDate)}'` : '';
+  return `if(coalesce(s.isOnline, 0) = 1${endDateCondition}, greatest(${eventTimestampColumn}, ${sessionEndedAt}), ${eventTimestampColumn})`;
 }
 
 export function isSessionOnline(session: Pick<ClickhouseSession, 'endedAt'> | null | undefined) {
@@ -368,6 +326,41 @@ export const clickhouseSession = {
       return null;
     }
     return mapRowToSession(result[0]);
+  },
+  findLatestEndedAtByUserIds: async (
+    projectId: bigint,
+    userIds: bigint[],
+    options: { startDate?: Date; endDate?: Date } = {},
+  ): Promise<Map<bigint, string>> => {
+    const uniqueUserIds = Array.from(new Set(userIds));
+    if (uniqueUserIds.length === 0) return new Map();
+
+    const { startDate, endDate } = options;
+    const userIdList = uniqueUserIds.map((id) => escape(id)).join(',');
+    const overlap = sessionOverlapFilter({ start: startDate, end: endDate });
+    const candidateIds = `SELECT DISTINCT id FROM ${TABLE_NAME}
+      WHERE projectId = ${escape(projectId)} AND userId IN (${userIdList})${overlap}`;
+    const startDateClause = startDate ? ` AND endedAt >= '${formatClickhouseDate(startDate)}'` : '';
+    const endDateClause = endDate ? ` AND endedAt < '${formatClickhouseDate(endDate)}'` : '';
+
+    const resultSet = await clickhouseClient.query({
+      query: `
+        SELECT userId, max(endedAt) as lastSessionEndedAt
+        FROM (
+          SELECT userId, endedAt, deleted
+          FROM ${TABLE_NAME}
+          WHERE projectId = ${escape(projectId)}
+            AND id IN (${candidateIds})
+          ORDER BY revision DESC
+          LIMIT 1 BY id
+        )
+        WHERE deleted = 0
+          AND userId IN (${userIdList})${startDateClause}${endDateClause}
+        GROUP BY userId`,
+      format: 'JSONEachRow',
+    });
+    const rows = (await resultSet.json()) as Array<{ userId: string; lastSessionEndedAt: string }>;
+    return new Map(rows.map((row) => [BigInt(row.userId), row.lastSessionEndedAt]));
   },
   getVisitDurationTimeSeries: withSpan(
     'getVisitDurationTimeSeries',

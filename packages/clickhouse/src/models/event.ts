@@ -12,14 +12,14 @@ import type { DeviceData } from './device';
 import { EXAMPLE_DEVICE_DATA } from './device';
 import type { FilterOptions, ReferrerData, UrlData } from './session';
 import {
+  clickhouseSession,
   EXAMPLE_URL_DATA,
   getEffectiveLastSeenExpression,
   getOnlineSessionsByUserQuery,
-  getUserSessionActivityQuery,
   sessionRows,
 } from './session';
 import { USER_FIRST_VISIT_FIELDS, type ClickhouseUserFirstVisit } from './user';
-import { formatDateExpression } from '../utils/date';
+import { clickhouseDateToISO, formatDateExpression } from '../utils/date';
 import { getEventFilterQueries } from '../utils/filters';
 import { buildStringFilterQuery } from '../utils/filters/base-filters';
 import { buildBrowserFilterQueries } from '../utils/filters/browser-filter';
@@ -523,7 +523,7 @@ export const clickhouseEvent = {
               GROUP BY userId
             ) u
             LEFT ANY JOIN (
-              ${getUserSessionActivityQuery(projectId, { startDate, endDate })}
+              ${getOnlineSessionsByUserQuery(projectId)}
             ) s ON u.userId = s.userId
             LEFT JOIN (
               SELECT id, argMax(avatarUrl, updatedAt) as avatarUrl, argMax(customData, updatedAt) as customData,
@@ -543,7 +543,7 @@ export const clickhouseEvent = {
       format: 'JSONEachRow',
     });
     const result = (await resultSet.json()) as Array<any>;
-    return result.map((row) => {
+    const users = result.map((row) => {
       const data =
         typeof row.customData === 'string' && row.customData.length > 0
           ? (JSON.parse(row.customData) as Record<string, unknown>)
@@ -565,6 +565,28 @@ export const clickhouseEvent = {
         data,
       };
     });
+
+    // Hydrate lastSeenAt with finished-session endedAt for the returned page (without a full-period session FINAL join).
+    // Skip for lastSeenCursor pagination so the cursor timestamp always matches the SQL lastSeenExpr.
+    if (pagination.type === 'offset' && users.length > 0) {
+      const latestEndedAtByUserId = await clickhouseSession.findLatestEndedAtByUserIds(
+        projectId,
+        users.map((user) => user.id),
+        { startDate, endDate },
+      );
+      for (const user of users) {
+        const sessionEndedAt = latestEndedAtByUserId.get(user.id);
+        if (
+          sessionEndedAt &&
+          new Date(clickhouseDateToISO(sessionEndedAt)).getTime() >
+            new Date(clickhouseDateToISO(user.lastSeenAt)).getTime()
+        ) {
+          user.lastSeenAt = sessionEndedAt;
+        }
+      }
+    }
+
+    return users;
   }),
   getAllEventsCount: withSpan('getAllEventsCount', async (projectId: bigint) => {
     const resultSet = await clickhouseClient.query({

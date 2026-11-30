@@ -84,10 +84,13 @@ export type ClickhouseEvent = DeviceData &
     customData: Record<string, any>;
 
     importSource?: string;
-    revision?: bigint;
   };
 
-export const EXAMPLE_EVENT: Required<Omit<ClickhouseEvent, 'revision'>> = {
+export type EventRevisionRow = ClickhouseEvent & {
+  revision: bigint;
+};
+
+export const EXAMPLE_EVENT: Required<ClickhouseEvent> = {
   ...EXAMPLE_DEVICE_DATA,
   ...EXAMPLE_URL_DATA,
   projectId: BigInt(1),
@@ -114,10 +117,10 @@ export const EXAMPLE_EVENT: Required<Omit<ClickhouseEvent, 'revision'>> = {
   importSource: '',
 };
 
-const EVENT_KEYS = Object.keys(EXAMPLE_EVENT) as Array<keyof typeof EXAMPLE_EVENT>;
+const EVENT_KEYS = Object.keys(EXAMPLE_EVENT) as Array<keyof ClickhouseEvent>;
 const EVENT_KEY_SELECTOR = EVENT_KEYS.join(', ');
 // Stored as JSON strings. Listed explicitly: nullable columns like latitude also have an object-typed example value.
-const JSON_KEYS: Array<keyof typeof EXAMPLE_EVENT> = ['queryParams', 'requestHeaders', 'customData'];
+const JSON_KEYS: Array<keyof ClickhouseEvent> = ['queryParams', 'requestHeaders', 'customData'];
 const BIGINT_KEYS = EVENT_KEYS.filter((key) => typeof EXAMPLE_EVENT[key] === 'bigint');
 
 const mapRowToEvent = (row: Record<string, any>): ClickhouseEvent => {
@@ -132,12 +135,14 @@ const mapRowToEvent = (row: Record<string, any>): ClickhouseEvent => {
       (event as any)[key] = keyValue;
     }
   });
-  if (row.revision !== undefined && row.revision !== null) {
-    event.revision = BigInt(row.revision);
-  }
 
   return event;
 };
+
+const mapRowToEventRevision = (row: Record<string, any>): EventRevisionRow => ({
+  ...mapRowToEvent(row),
+  revision: BigInt(row.revision),
+});
 
 interface CurrentUserEventRowsOptions {
   columns?: string;
@@ -413,14 +418,14 @@ export const clickhouseEvent = {
       createdAt: result[0].createdAt,
     };
   },
-  findByUserId: async (projectId: bigint, userId: bigint): Promise<Array<ClickhouseEvent>> => {
+  findByUserId: async (projectId: bigint, userId: bigint): Promise<Array<EventRevisionRow>> => {
     const resultSet = await clickhouseClient.query({
       query: `SELECT ${EVENT_KEY_SELECTOR}, revision
         FROM ${currentUserEventRows(projectId, userId, { includeRevision: true })}`,
       format: 'JSONEachRow',
     });
     const result = (await resultSet.json()) as Array<any>;
-    return result.map((row) => mapRowToEvent(row));
+    return result.map((row) => mapRowToEventRevision(row));
   },
   // Events of a user currently in the given sessions. Candidate keys are filtered by sessionId,
   // then resolved across all revisions so events already moved to another session are excluded.
@@ -428,7 +433,7 @@ export const clickhouseEvent = {
     projectId: bigint,
     userId: bigint,
     sessionIds: string[],
-  ): Promise<Array<ClickhouseEvent>> => {
+  ): Promise<Array<EventRevisionRow>> => {
     if (!sessionIds.length) return [];
     const sessionFilter = `AND sessionId IN (${sessionIds.map((id) => escape(id)).join(',')})`;
     const resultSet = await clickhouseClient.query({
@@ -441,7 +446,7 @@ export const clickhouseEvent = {
       format: 'JSONEachRow',
     });
     const result = (await resultSet.json()) as Array<any>;
-    return result.map((row) => mapRowToEvent(row));
+    return result.map((row) => mapRowToEventRevision(row));
   },
   getSessionSummariesByUserId: async (
     projectId: bigint,
@@ -1143,7 +1148,7 @@ export const clickhouseEvent = {
    * Retrying a batch is idempotent: each event's revision strictly exceeds its prior revision,
    * and a re-read on retry skips events that have already moved.
    */
-  moveEvents: async (moves: Array<{ from: ClickhouseEvent; to: ClickhouseEvent }>) => {
+  moveEvents: async (moves: Array<{ from: EventRevisionRow; to: ClickhouseEvent }>) => {
     if (moves.length === 0) return;
     // Small enough to stay within a single ClickHouse insert block even with large customData/headers.
     const BATCH_SIZE = 2_000;
@@ -1152,7 +1157,7 @@ export const clickhouseEvent = {
         table: TABLE_NAME,
         values: moves.slice(offset, offset + BATCH_SIZE).map(({ from, to }) => ({
           ...to,
-          revision: String((from.revision ?? BigInt(1)) + BigInt(1)),
+          revision: String(from.revision + BigInt(1)),
         })),
       });
     }

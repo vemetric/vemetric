@@ -11,7 +11,13 @@ import { GLOBE_H3_RESOLUTION } from '../consts';
 import type { DeviceData } from './device';
 import { EXAMPLE_DEVICE_DATA } from './device';
 import type { FilterOptions, ReferrerData, UrlData } from './session';
-import { EXAMPLE_URL_DATA, getEffectiveLastSeenExpression, getOnlineSessionsByUserQuery, sessionRows } from './session';
+import {
+  EXAMPLE_URL_DATA,
+  getEffectiveLastSeenExpression,
+  getOnlineSessionsByUserQuery,
+  getUserSessionActivityQuery,
+  sessionRows,
+} from './session';
 import { USER_FIRST_VISIT_FIELDS, type ClickhouseUserFirstVisit } from './user';
 import { formatDateExpression } from '../utils/date';
 import { getEventFilterQueries } from '../utils/filters';
@@ -341,6 +347,7 @@ export const clickhouseEvent = {
   getLatestEventsByUserId: async (props: {
     projectId: bigint;
     userId: bigint;
+    sessionId?: string;
     limit?: number;
     offset?: number;
     cursor?: string;
@@ -349,7 +356,18 @@ export const clickhouseEvent = {
     date?: string; // YYYY-MM-DD format
     filterConfig?: IFilterConfig;
   }): Promise<Array<ClickhouseEvent>> => {
-    const { projectId, userId, limit = EVENT_LIMIT, offset, cursor, startDate, endDate, date, filterConfig } = props;
+    const {
+      projectId,
+      userId,
+      sessionId,
+      limit = EVENT_LIMIT,
+      offset,
+      cursor,
+      startDate,
+      endDate,
+      date,
+      filterConfig,
+    } = props;
 
     // Build filter queries using the existing filter system
     const { filterQueries } = filterConfig
@@ -358,6 +376,7 @@ export const clickhouseEvent = {
         })
       : { filterQueries: '' };
 
+    const sessionClause = sessionId ? ` AND sessionId = ${escape(sessionId)}` : '';
     const cursorClause = cursor ? ` AND createdAt < ${escape(cursor)}` : '';
     const dateClause = date ? ` AND toDate(createdAt) = ${escape(date)}` : '';
 
@@ -367,7 +386,7 @@ export const clickhouseEvent = {
                max(createdAt) as eventTime
         FROM ${TABLE_NAME} 
         WHERE projectId = ${escape(projectId)} 
-        AND userId = ${escape(userId)}${cursorClause}${dateClause}
+        AND userId = ${escape(userId)}${sessionClause}${cursorClause}${dateClause}
         ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
         ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
         ${filterQueries || ''}
@@ -445,7 +464,7 @@ export const clickhouseEvent = {
               GROUP BY userId
             ) u
             LEFT ANY JOIN (
-              ${getOnlineSessionsByUserQuery(projectId)}
+              ${getUserSessionActivityQuery(projectId, { startDate, endDate })}
             ) s ON u.userId = s.userId
             LEFT JOIN (
               SELECT id, argMax(avatarUrl, updatedAt) as avatarUrl, argMax(customData, updatedAt) as customData,

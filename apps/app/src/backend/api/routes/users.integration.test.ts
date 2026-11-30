@@ -191,7 +191,8 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
           displayName: 'Charlie',
           country: 'DE',
           city: 'Berlin',
-          lastSeenAt: '2026-01-19T11:20:00Z',
+          lastSeenAt: '2026-01-19T11:25:00Z',
+          isOnline: false,
           lastEventFiredAt: null,
           avatarUrl: null,
           data: {},
@@ -204,7 +205,8 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
           displayName: 'Bravo',
           country: 'US',
           city: 'San Francisco',
-          lastSeenAt: '2026-01-19T09:15:00Z',
+          lastSeenAt: '2026-01-19T09:20:00Z',
+          isOnline: false,
           lastEventFiredAt: null,
           avatarUrl: null,
           data: { plan: 'starter' },
@@ -217,7 +219,8 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
           displayName: 'Echo',
           country: 'US',
           city: null,
-          lastSeenAt: '2026-01-18T10:06:00Z',
+          lastSeenAt: '2026-01-18T10:15:00Z',
+          isOnline: false,
           lastEventFiredAt: null,
           avatarUrl: null,
           data: {},
@@ -230,11 +233,32 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
           displayName: 'Zulu',
           country: 'US',
           city: 'New York',
-          lastSeenAt: '2026-01-18T09:02:00Z',
+          lastSeenAt: '2026-01-18T09:05:00Z',
+          isOnline: false,
           lastEventFiredAt: null,
           avatarUrl: null,
           data: { plan: 'pro', company: 'Acme Inc' },
           anonymous: false,
+        },
+      ],
+    });
+  });
+
+  it('does not let session endedAt exceed an explicit endDate in lastSeenAt', async () => {
+    const response = await postUsersQuery(
+      {
+        dateRange: ['2026-01-19T11:00:00Z', '2026-01-19T11:22:00Z'],
+      },
+      isolated.authHeaders,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      users: [
+        {
+          id: '4',
+          lastSeenAt: '2026-01-19T11:20:00Z',
+          isOnline: false,
         },
       ],
     });
@@ -293,22 +317,22 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
     ).toEqual([
       {
         id: '3',
-        lastSeenAt: '2026-01-19T09:15:00Z',
+        lastSeenAt: '2026-01-19T09:20:00Z',
         lastEventFiredAt: '2026-01-19T09:15:00Z',
       },
       {
         id: '1',
-        lastSeenAt: '2026-01-18T09:02:00Z',
+        lastSeenAt: '2026-01-18T09:05:00Z',
         lastEventFiredAt: '2026-01-18T09:02:00Z',
       },
       {
         id: '2',
-        lastSeenAt: '2026-01-18T10:06:00Z',
+        lastSeenAt: '2026-01-18T10:15:00Z',
         lastEventFiredAt: null,
       },
       {
         id: '4',
-        lastSeenAt: '2026-01-19T11:20:00Z',
+        lastSeenAt: '2026-01-19T11:25:00Z',
         lastEventFiredAt: null,
       },
     ]);
@@ -488,7 +512,8 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
       displayName: null,
       country: 'DE',
       city: 'Berlin',
-      lastSeenAt: '2025-12-25T08:01:00Z',
+      lastSeenAt: '2025-12-25T08:03:00Z',
+      isOnline: false,
       lastEventFiredAt: null,
       avatarUrl: null,
       data: {},
@@ -535,7 +560,8 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
         displayName: 'Bravo',
         country: 'US',
         city: 'San Francisco',
-        lastSeenAt: '2026-01-19T09:15:00Z',
+        lastSeenAt: '2026-01-19T09:20:00Z',
+        isOnline: false,
         avatarUrl: null,
         data: { plan: 'starter' },
         anonymous: false,
@@ -555,7 +581,8 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
         displayName: 'Zulu',
         country: 'US',
         city: 'New York',
-        lastSeenAt: '2026-01-18T09:02:00Z',
+        lastSeenAt: '2026-01-18T09:05:00Z',
+        isOnline: false,
         avatarUrl: null,
         data: { plan: 'pro', company: 'Acme Inc' },
         anonymous: false,
@@ -587,7 +614,8 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
         displayName: null,
         country: 'DE',
         city: 'Berlin',
-        lastSeenAt: '2025-12-25T08:01:00Z',
+        lastSeenAt: '2025-12-25T08:03:00Z',
+        isOnline: false,
         avatarUrl: null,
         data: {},
         anonymous: true,
@@ -595,7 +623,7 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
     });
   });
 
-  it('returns events for a user by id within dateRange', async () => {
+  it('returns events and session metadata for a user by id within dateRange', async () => {
     const response = await postUserEvents(
       { id: '3' },
       {
@@ -667,6 +695,56 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
           data: {},
         },
       ],
+      sessions: [
+        {
+          id: `${isolated.projectId}_s3`,
+          startedAt: '2026-01-19T09:00:00Z',
+          endedAt: '2026-01-19T09:20:00Z',
+          duration: 120,
+          isOnline: false,
+          browser: 'Safari',
+          os: 'macOS',
+          deviceType: 'desktop',
+          country: 'US',
+          city: 'San Francisco',
+          referrer: 'Newsletter',
+          referrerUrl: 'https://newsletter.example.com',
+          referrerType: 'email',
+        },
+      ],
+    });
+  });
+
+  it('filters user events by sessionId', async () => {
+    const matching = await postUserEvents(
+      { id: '3' },
+      {
+        dateRange: ['2026-01-19T00:00:00Z', '2026-01-19T23:59:59Z'],
+        sessionId: `${isolated.projectId}_s3`,
+      },
+      isolated.authHeaders,
+    );
+
+    expect(matching.status).toBe(200);
+    await expect(matching.json()).resolves.toMatchObject({
+      pagination: { returned: 5 },
+      sessions: [{ id: `${isolated.projectId}_s3` }],
+    });
+
+    const nonMatching = await postUserEvents(
+      { id: '3' },
+      {
+        dateRange: ['2026-01-19T00:00:00Z', '2026-01-19T23:59:59Z'],
+        sessionId: 'non-existent-session',
+      },
+      isolated.authHeaders,
+    );
+
+    expect(nonMatching.status).toBe(200);
+    await expect(nonMatching.json()).resolves.toMatchObject({
+      pagination: { returned: 0 },
+      events: [],
+      sessions: [],
     });
   });
 

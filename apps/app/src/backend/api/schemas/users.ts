@@ -95,7 +95,11 @@ export const userListItemSchema = z
       example: 'Berlin',
     }),
     lastSeenAt: apiTimestampSchema.nullable().openapi({
-      description: 'UTC timestamp of the latest activity for this user within the selected period.',
+      description: 'UTC timestamp of the latest event or session activity for this user within the selected period.',
+    }),
+    isOnline: z.boolean().openapi({
+      description: 'Whether the user is currently online based on recent session activity.',
+      example: true,
     }),
     firstSeenAt: apiTimestampSchema.nullable().openapi({
       description:
@@ -257,6 +261,16 @@ export const usersSingleResponseSchema = z
 export const userEventsRequestSchema = z
   .object({
     dateRange: apiDateRangeSchema,
+    sessionId: z
+      .string()
+      .trim()
+      .min(1, 'sessionId must not be empty')
+      .max(200, 'sessionId can be at most 200 characters')
+      .optional()
+      .openapi({
+        description: 'Optional session ID to return only events belonging to that session.',
+        example: 'sess_123',
+      }),
     filters: z
       .array(apiEventFilterSchema)
       .optional()
@@ -286,6 +300,63 @@ export const userEventsRequestSchema = z
   })
   .openapi({
     description: 'Request payload for querying one user’s events.',
+  });
+
+export const apiUserSessionSchema = z
+  .object({
+    id: z.string().openapi({
+      description: 'Session ID.',
+      example: 'sess_123',
+    }),
+    startedAt: apiTimestampSchema.openapi({
+      description: 'UTC timestamp when the session started.',
+    }),
+    endedAt: apiTimestampSchema.openapi({
+      description: 'UTC timestamp of the latest recorded activity in the session.',
+    }),
+    duration: z.number().openapi({
+      description: 'Session duration in seconds.',
+      example: 120,
+    }),
+    isOnline: z.boolean().openapi({
+      description: 'Whether the session is currently active.',
+      example: false,
+    }),
+    browser: z.string().nullable().openapi({
+      description: 'Browser name detected for the session, or `null` when unknown.',
+      example: 'Chrome',
+    }),
+    os: z.string().nullable().openapi({
+      description: 'Operating system detected for the session, or `null` when unknown.',
+      example: 'macOS',
+    }),
+    deviceType: z.string().nullable().openapi({
+      description: 'Device type detected for the session, or `null` when unknown.',
+      example: 'desktop',
+    }),
+    country: z.string().nullable().openapi({
+      description: 'ISO-3166 alpha-2 country code, or `null` when unknown.',
+      example: 'US',
+    }),
+    city: z.string().nullable().openapi({
+      description: 'City name, or `null` when unknown.',
+      example: 'San Francisco',
+    }),
+    referrer: z.string().nullable().openapi({
+      description: 'Referrer name, or `null` without one.',
+      example: 'Google',
+    }),
+    referrerUrl: z.string().nullable().openapi({
+      description: 'Referrer URL, or `null` without one.',
+      example: 'https://google.com',
+    }),
+    referrerType: z.string().nullable().openapi({
+      description: 'Referrer category/type, with the same values as the `referrerType` filter.',
+      example: 'search',
+    }),
+  })
+  .openapi({
+    description: 'Session metadata for a user session.',
   });
 
 export const userEventsResponseSchema = z
@@ -319,6 +390,9 @@ export const userEventsResponseSchema = z
       }),
     events: z.array(apiEventItemSchema).openapi({
       description: 'List of user events for the requested page.',
+    }),
+    sessions: z.array(apiUserSessionSchema).openapi({
+      description: 'Metadata for the sessions referenced by the returned events, newest first.',
     }),
   })
   .openapi({

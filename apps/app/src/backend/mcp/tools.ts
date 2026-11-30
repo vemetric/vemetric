@@ -251,7 +251,7 @@ export function registerTools(server: McpServer, caller: McpCaller) {
     {
       title: 'List users',
       description:
-        'List the tracked users (identified and anonymous) that were active in the period, most recently seen first by default. Find users by name or identifier with search, filter them, e.g. users from a country who visited a page, and sort them, e.g. by when they last fired a custom event.',
+        'List tracked users (identified and anonymous) active in the period, most recently seen first, with online status (isOnline). Search by name or identifier, filter (e.g. country, page), or sort (e.g. by last custom event).',
       inputSchema: usersListRequestSchema.safeExtend({
         projectId,
         dateRange,
@@ -280,7 +280,7 @@ export function registerTools(server: McpServer, caller: McpCaller) {
     {
       title: 'Get user',
       description:
-        "Get one user by Vemetric's user id or by the identifier the website or app sent for them (usually its own user id): location, when they were first and last seen, their first visit (first-touch source, null if anonymous) and their custom data.",
+        "Get one user by Vemetric's user id or the app's identifier for them: location, online status (isOnline), first/last seen, first visit (first-touch source, null if anonymous) and custom data.",
       inputSchema: userSingleQuerySchema.safeExtend({ projectId, ...userReference }),
       annotations,
     },
@@ -296,12 +296,13 @@ export function registerTools(server: McpServer, caller: McpCaller) {
     {
       title: 'Get user events',
       description:
-        "List the events of one user (pageviews and custom events), newest first, e.g. to see what someone did. Identify the user by Vemetric's user id or by the website's identifier for them.",
+        "List one user's events (pageviews and custom events), newest first, plus metadata for their sessions (timestamps, duration, isOnline, browser/OS/device, location, referrer). Identify the user by id or identifier; optionally filter by sessionId.",
       inputSchema: userEventsRequestSchema
         .safeExtend({
           projectId,
           ...userReference,
           dateRange,
+          sessionId: userEventsRequestSchema.shape.sessionId.describe('Filter to events of one session id.'),
           filters: createCompactFilters(
             apiEventFilterSchema,
             'Optional filters of type event, page, browser, device or os, in the same format as in query_analytics: page and event filters have one {"operator","value"} object per field (page: origin, path, hash; event: name), browser, device and os filters have "operator" and "value" directly. E.g. {"type":"event","name":{"operator":"eq","value":"signup"}}, {"type":"device","operator":"oneOf","value":["mobile"]}.',
@@ -319,8 +320,8 @@ export function registerTools(server: McpServer, caller: McpCaller) {
     },
     (input) =>
       runProjectTool({ tool: 'get_user_events', caller, input }, async (ctx) => {
-        const { period, pagination, events } = await getUserEvents(ctx, input, input);
-        return { period, pagination: withHasMore(pagination), events };
+        const { period, pagination, events, sessions } = await getUserEvents(ctx, input, input);
+        return { period, pagination: withHasMore(pagination), events, sessions };
       }),
   );
 

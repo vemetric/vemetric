@@ -1,6 +1,15 @@
 import type { z } from '@hono/zod-openapi';
+import { isEntityUnknown } from '@vemetric/common/event';
 import type { IUserSortConfig } from '@vemetric/common/sort';
-import { clickhouseEvent, clickhouseUser, getUserFilterQueries, type ClickhouseUserFirstVisit } from 'clickhouse';
+import {
+  clickhouseDateToISO,
+  clickhouseEvent,
+  clickhouseSession,
+  clickhouseUser,
+  getUserFilterQueries,
+  isSessionOnline,
+  type ClickhouseUserFirstVisit,
+} from 'clickhouse';
 import { assertRetentionAllowed, type ApiServiceContext } from './context';
 import { getFilterFunnelsData } from '../../utils/filter';
 import type {
@@ -48,6 +57,31 @@ function toApiFirstVisit(firstVisit: Partial<ClickhouseUserFirstVisit> | null | 
           }
         : null,
   };
+}
+
+function normalizeKnownValue(value: string | null | undefined): string | null {
+  if (!value || isEntityUnknown(value)) {
+    return null;
+  }
+  return value;
+}
+
+function getLatestApiTimestamp(...values: Array<string | null | undefined>): string | null {
+  let latestValue: string | null = null;
+  let latestMs = -Infinity;
+
+  for (const value of values) {
+    if (!value) {
+      continue;
+    }
+    const ms = new Date(clickhouseDateToISO(value)).getTime();
+    if (!Number.isNaN(ms) && ms > latestMs) {
+      latestMs = ms;
+      latestValue = value;
+    }
+  }
+
+  return toApiTimestamp(latestValue);
 }
 
 const API_USERS_FIELD_TO_INTERNAL = {
@@ -128,6 +162,7 @@ export async function listUsers(ctx: ApiServiceContext, payload: UsersListInput)
         country: normalizeCountryCode(row.countryCode),
         city: normalizeNullableString(row.city),
         lastSeenAt: toApiTimestamp(row.lastSeenAt),
+        isOnline: Boolean(row.isOnline),
         ...toApiFirstVisit(row.firstVisit),
         lastEventFiredAt: toApiTimestamp(row.lastEventFiredAt),
         avatarUrl: normalizeNullableString(row.avatarUrl),
@@ -152,21 +187,28 @@ export async function getUser({ project }: ApiServiceContext, userRef: UserRefer
     throw new ApiError(404, 'USER_NOT_FOUND', 'User not found');
   }
 
-  const latestEvents = await clickhouseEvent.getLatestEventsByUserId({
-    projectId,
-    userId: resolvedUserId,
-    limit: 1,
-  });
+  const [latestEvents, latestSession] = await Promise.all([
+    clickhouseEvent.getLatestEventsByUserId({
+      projectId,
+      userId: resolvedUserId,
+      limit: 1,
+    }),
+    clickhouseSession.findLatestByUserId(projectId, resolvedUserId),
+  ]);
   const latestEvent = latestEvents[0] ?? null;
 
-  if (!user && !latestEvent) {
+  if (!user && !latestEvent && !latestSession) {
     throw new ApiError(404, 'USER_NOT_FOUND', 'User not found');
   }
 
-  const identifier = normalizeNullableString(user?.identifier || latestEvent?.userIdentifier);
-  const displayName = normalizeNullableString(user?.displayName || latestEvent?.userDisplayName);
-  const countryCode = normalizeCountryCode(user?.countryCode || latestEvent?.countryCode);
-  const city = normalizeNullableString(user?.city || latestEvent?.city);
+  const identifier = normalizeNullableString(
+    user?.identifier || latestEvent?.userIdentifier || latestSession?.userIdentifier,
+  );
+  const displayName = normalizeNullableString(
+    user?.displayName || latestEvent?.userDisplayName || latestSession?.userDisplayName,
+  );
+  const countryCode = normalizeCountryCode(user?.countryCode || latestEvent?.countryCode || latestSession?.countryCode);
+  const city = normalizeNullableString(user?.city || latestEvent?.city || latestSession?.city);
 
   return {
     user: {
@@ -175,7 +217,8 @@ export async function getUser({ project }: ApiServiceContext, userRef: UserRefer
       displayName,
       country: countryCode,
       city,
-      lastSeenAt: toApiTimestamp(latestEvent?.createdAt),
+      lastSeenAt: getLatestApiTimestamp(latestEvent?.createdAt, latestSession?.endedAt),
+      isOnline: isSessionOnline(latestSession),
       ...toApiFirstVisit(user),
       avatarUrl: normalizeNullableString(user?.avatarUrl),
       data: user?.customData ?? {},
@@ -221,12 +264,65 @@ export async function getUserEvents(
   const events = await clickhouseEvent.getLatestEventsByUserId({
     projectId,
     userId: resolvedUserId,
+    sessionId: payload.sessionId,
     limit: payload.limit,
     offset: payload.offset,
     startDate,
     endDate,
     filterConfig,
   });
+
+  const sessionDeviceById = new Map<string, { browser: string | null; os: string | null; deviceType: string | null }>();
+  for (const event of events) {
+    if (!event.sessionId) {
+      continue;
+    }
+    const existing = sessionDeviceById.get(event.sessionId) ?? {
+      browser: null,
+      os: null,
+      deviceType: null,
+    };
+    existing.browser ??= normalizeKnownValue(event.clientName);
+    existing.os ??= normalizeKnownValue(event.osName);
+    existing.deviceType ??= normalizeKnownValue(event.deviceType);
+    sessionDeviceById.set(event.sessionId, existing);
+  }
+
+  const sessionIds = new Set(sessionDeviceById.keys());
+  const rawSessions =
+    sessionIds.size > 0 ? await clickhouseSession.findByIds(projectId, resolvedUserId, sessionIds) : [];
+  const sessions = [...rawSessions]
+    .sort((a, b) => {
+      const endedDiff =
+        new Date(clickhouseDateToISO(b.endedAt)).getTime() - new Date(clickhouseDateToISO(a.endedAt)).getTime();
+      if (endedDiff !== 0) {
+        return endedDiff;
+      }
+      const startedDiff =
+        new Date(clickhouseDateToISO(b.startedAt)).getTime() - new Date(clickhouseDateToISO(a.startedAt)).getTime();
+      if (startedDiff !== 0) {
+        return startedDiff;
+      }
+      return a.id.localeCompare(b.id);
+    })
+    .map((session) => {
+      const device = sessionDeviceById.get(session.id);
+      return {
+        id: session.id,
+        startedAt: toApiTimestamp(session.startedAt) as string,
+        endedAt: toApiTimestamp(session.endedAt) as string,
+        duration: Number(session.duration ?? 0),
+        isOnline: isSessionOnline(session),
+        browser: device?.browser ?? null,
+        os: device?.os ?? null,
+        deviceType: device?.deviceType ?? null,
+        country: normalizeCountryCode(session.countryCode),
+        city: normalizeNullableString(session.city),
+        referrer: normalizeNullableString(session.referrer),
+        referrerUrl: normalizeNullableString(session.referrerUrl),
+        referrerType: normalizeNullableString(session.referrerType),
+      };
+    });
 
   return {
     period: {
@@ -248,5 +344,6 @@ export async function getUserEvents(
       hash: normalizeNullableString(event.urlHash),
       data: event.customData ?? {},
     })),
+    sessions,
   };
 }

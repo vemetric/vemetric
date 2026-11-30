@@ -223,10 +223,52 @@ export function getOnlineSessionsByUserQuery(projectId: bigint) {
   `;
 }
 
+export function getUserSessionActivityQuery(projectId: bigint, options: { startDate?: Date; endDate?: Date } = {}) {
+  const { startDate, endDate } = options;
+
+  if (endDate) {
+    const formattedEndDate = formatClickhouseDate(endDate);
+    return `
+      SELECT
+        userId,
+        max(if(endedAt < '${formattedEndDate}', endedAt, NULL)) as lastSessionEndedAt,
+        max(isOnline) as isOnline
+      FROM (
+        SELECT userId, endedAt, toUInt8(0) as isOnline
+        FROM ${TABLE_NAME} FINAL
+        WHERE projectId = ${escape(projectId)}
+          ${startDate ? `AND endedAt >= '${formatClickhouseDate(startDate)}'` : ''}
+          AND startedAt < '${formattedEndDate}'
+          AND deleted = 0
+        UNION ALL
+        SELECT userId, lastSessionEndedAt as endedAt, isOnline
+        FROM (
+          ${getOnlineSessionsByUserQuery(projectId)}
+        )
+      )
+      GROUP BY userId
+    `;
+  }
+
+  return `
+    SELECT
+      userId,
+      maxOrNull(endedAt) as lastSessionEndedAt,
+      max(toUInt8(endedAt >= ${ONLINE_USERS_INTERVAL_QUERY})) as isOnline
+    FROM ${TABLE_NAME} FINAL
+    WHERE projectId = ${escape(projectId)}
+      ${startDate ? `AND (endedAt >= '${formatClickhouseDate(startDate)}' OR endedAt >= ${ONLINE_USERS_INTERVAL_QUERY})` : ''}
+      AND deleted = 0
+    GROUP BY userId
+  `;
+}
+
 export function getEffectiveLastSeenExpression(eventTimestampColumn: string, endDate?: Date) {
   const sessionEndedAt = `coalesce(s.lastSessionEndedAt, ${eventTimestampColumn})`;
-  const endDateCondition = endDate ? ` AND ${sessionEndedAt} < '${formatClickhouseDate(endDate)}'` : '';
-  return `if(coalesce(s.isOnline, 0) = 1${endDateCondition}, greatest(${eventTimestampColumn}, ${sessionEndedAt}), ${eventTimestampColumn})`;
+  if (endDate) {
+    return `if(${sessionEndedAt} < '${formatClickhouseDate(endDate)}', greatest(${eventTimestampColumn}, ${sessionEndedAt}), ${eventTimestampColumn})`;
+  }
+  return `greatest(${eventTimestampColumn}, ${sessionEndedAt})`;
 }
 
 export function isSessionOnline(session: Pick<ClickhouseSession, 'endedAt'> | null | undefined) {

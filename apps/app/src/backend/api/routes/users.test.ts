@@ -422,4 +422,25 @@ describe('POST /api/v1/users/events (contract)', () => {
     expect(body.error.code).toBe('VALIDATION_ERROR');
     expectValidationDetail(body, 'id', 'id must be a numeric user id');
   });
+
+  it.each([
+    ['an empty sessionId', '   ', 'sessionId must not be empty'],
+    ['a too long sessionId', 'a'.repeat(201), 'sessionId can be at most 200 characters'],
+  ])('rejects %s', async (_, sessionId, message) => {
+    const app = createPublicApi();
+
+    const response = await app.request('/v1/users/events?id=1', {
+      method: 'POST',
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({
+        dateRange: '30days',
+        sessionId,
+      }),
+    });
+
+    expect(response.status).toBe(400);
+    const body = await response.json();
+    expect(body.error.code).toBe('VALIDATION_ERROR');
+    expectValidationDetail(body, 'sessionId', message);
+  });
 });

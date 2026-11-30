@@ -37,6 +37,23 @@ export type UserEventsResult = z.output<typeof userEventsResponseSchema>;
 export type UserSessionsInput = z.output<typeof userSessionsRequestSchema>;
 export type UserSessionsResult = z.output<typeof userSessionsResponseSchema>;
 
+function toApiVisitAttribution(
+  visit: Partial<Pick<ClickhouseUserFirstVisit, Exclude<keyof ClickhouseUserFirstVisit, 'firstSeenAt'>>>,
+) {
+  return {
+    referrer: normalizeNullableString(visit.referrer),
+    referrerUrl: normalizeNullableString(visit.referrerUrl),
+    referrerType: normalizeNullableString(visit.referrerType),
+    origin: normalizeNullableString(visit.origin),
+    path: normalizeNullableString(visit.pathname),
+    utmSource: normalizeNullableString(visit.utmSource),
+    utmMedium: normalizeNullableString(visit.utmMedium),
+    utmCampaign: normalizeNullableString(visit.utmCampaign),
+    utmContent: normalizeNullableString(visit.utmContent),
+    utmTerm: normalizeNullableString(visit.utmTerm),
+  };
+}
+
 /** First-touch attribution of a user, from the first visit stored on their user row (identified users only). */
 function toApiFirstVisit(firstVisit: Partial<ClickhouseUserFirstVisit> | null | undefined) {
   if (!firstVisit) {
@@ -45,21 +62,7 @@ function toApiFirstVisit(firstVisit: Partial<ClickhouseUserFirstVisit> | null | 
   return {
     firstSeenAt: toApiTimestamp(firstVisit.firstSeenAt),
     // Users identified without a pageview (e.g. server-side) have no first visit.
-    firstVisit:
-      firstVisit.origin || firstVisit.pathname
-        ? {
-            referrer: normalizeNullableString(firstVisit.referrer),
-            referrerUrl: normalizeNullableString(firstVisit.referrerUrl),
-            referrerType: normalizeNullableString(firstVisit.referrerType),
-            origin: normalizeNullableString(firstVisit.origin),
-            path: normalizeNullableString(firstVisit.pathname),
-            utmSource: normalizeNullableString(firstVisit.utmSource),
-            utmMedium: normalizeNullableString(firstVisit.utmMedium),
-            utmCampaign: normalizeNullableString(firstVisit.utmCampaign),
-            utmContent: normalizeNullableString(firstVisit.utmContent),
-            utmTerm: normalizeNullableString(firstVisit.utmTerm),
-          }
-        : null,
+    firstVisit: firstVisit.origin || firstVisit.pathname ? toApiVisitAttribution(firstVisit) : null,
   };
 }
 
@@ -356,16 +359,7 @@ export async function getUserSessions(
         deviceType: normalizeKnownValue(summary?.deviceType),
         country: normalizeCountryCode(session.countryCode),
         city: normalizeNullableString(session.city),
-        referrer: normalizeNullableString(session.referrer),
-        referrerUrl: normalizeNullableString(session.referrerUrl),
-        referrerType: normalizeNullableString(session.referrerType),
-        origin: normalizeNullableString(session.origin),
-        path: normalizeNullableString(session.pathname),
-        utmSource: normalizeNullableString(session.utmSource),
-        utmMedium: normalizeNullableString(session.utmMedium),
-        utmCampaign: normalizeNullableString(session.utmCampaign),
-        utmContent: normalizeNullableString(session.utmContent),
-        utmTerm: normalizeNullableString(session.utmTerm),
+        ...toApiVisitAttribution(session),
       };
     }),
   };

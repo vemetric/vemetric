@@ -1,7 +1,13 @@
 import { z } from '@hono/zod-openapi';
 import { sortDirectionSchema } from '@vemetric/common/sort';
 import { apiFilterSchema, apiEventFilterSchema, apiFiltersOperatorSchema, eventApiFilterSchema } from './api-filters';
-import { apiDateRangeSchema, apiTimestampSchema, checkDateRangeOrder } from './common';
+import {
+  apiDateRangeSchema,
+  apiLocationFields,
+  apiTimestampSchema,
+  apiVisitAttributionFields,
+  checkDateRangeOrder,
+} from './common';
 import { apiEventItemSchema } from './event';
 
 const usersOrderByFieldSchema = z.enum(['lastSeenAt', 'displayName', 'identifier', 'country']).openapi({
@@ -48,29 +54,10 @@ const usersOrderBySchema = z
     ],
   });
 
-const nullableFirstVisitString = (description: string, example: string) =>
-  z.string().nullable().openapi({ description, example });
-
-const userFirstVisitSchema = z
-  .object({
-    referrer: nullableFirstVisitString('Referrer of the first visit, `null` without one.', 'Google'),
-    referrerUrl: nullableFirstVisitString('Referrer URL of the first visit.', 'https://www.google.com/'),
-    referrerType: nullableFirstVisitString(
-      'Referrer type of the first visit, with the same values as the `referrerType` filter.',
-      'search',
-    ),
-    origin: nullableFirstVisitString('Origin of the page the user entered on.', 'https://example.com'),
-    path: nullableFirstVisitString('Path of the page the user entered on.', '/pricing'),
-    utmSource: nullableFirstVisitString('UTM source of the first visit.', 'newsletter'),
-    utmMedium: nullableFirstVisitString('UTM medium of the first visit.', 'email'),
-    utmCampaign: nullableFirstVisitString('UTM campaign of the first visit.', 'spring_launch'),
-    utmContent: nullableFirstVisitString('UTM content of the first visit.', 'hero_cta'),
-    utmTerm: nullableFirstVisitString('UTM term of the first visit.', 'web analytics'),
-  })
-  .openapi({
-    description:
-      "The user's first visit ever (first-touch attribution): where they came from and which page they entered on. It can be before the selected period. `null` for anonymous users (Vemetric stores the first visit when a user is identified) and for users without a pageview.",
-  });
+const userFirstVisitSchema = z.object(apiVisitAttributionFields).openapi({
+  description:
+    "The user's first visit ever (first-touch attribution): where they came from and which page they entered on. It can be before the selected period. `null` for anonymous users (Vemetric stores the first visit when a user is identified) and for users without a pageview.",
+});
 
 export const userListItemSchema = z
   .object({
@@ -86,14 +73,7 @@ export const userListItemSchema = z
       description: 'User display name if available.',
       example: 'John Doe',
     }),
-    country: z.string().nullable().openapi({
-      description: 'ISO-3166 alpha-2 country code, or `null` when unknown.',
-      example: 'US',
-    }),
-    city: z.string().nullable().openapi({
-      description: 'User city, or `null` when unknown.',
-      example: 'Berlin',
-    }),
+    ...apiLocationFields,
     lastSeenAt: apiTimestampSchema.nullable().openapi({
       description: 'UTC timestamp of the latest event or session activity for this user within the selected period.',
     }),
@@ -342,54 +322,8 @@ export const apiUserSessionSchema = z
       description: 'Device type detected for the session, or `null` when unknown.',
       example: 'desktop',
     }),
-    country: z.string().nullable().openapi({
-      description: 'ISO-3166 alpha-2 country code, or `null` when unknown.',
-      example: 'US',
-    }),
-    city: z.string().nullable().openapi({
-      description: 'City name, or `null` when unknown.',
-      example: 'San Francisco',
-    }),
-    referrer: z.string().nullable().openapi({
-      description: 'Referrer name, or `null` without one.',
-      example: 'Google',
-    }),
-    referrerUrl: z.string().nullable().openapi({
-      description: 'Referrer URL, or `null` without one.',
-      example: 'https://google.com',
-    }),
-    referrerType: z.string().nullable().openapi({
-      description: 'Referrer category/type, with the same values as the `referrerType` filter.',
-      example: 'search',
-    }),
-    origin: z.string().nullable().openapi({
-      description: 'Entry page URL origin, or `null` when unavailable.',
-      example: 'https://example.com',
-    }),
-    path: z.string().nullable().openapi({
-      description: 'Entry page URL path, or `null` when unavailable.',
-      example: '/pricing',
-    }),
-    utmSource: z.string().nullable().openapi({
-      description: 'UTM source of the session.',
-      example: 'google',
-    }),
-    utmMedium: z.string().nullable().openapi({
-      description: 'UTM medium of the session.',
-      example: 'cpc',
-    }),
-    utmCampaign: z.string().nullable().openapi({
-      description: 'UTM campaign of the session.',
-      example: 'spring_launch',
-    }),
-    utmContent: z.string().nullable().openapi({
-      description: 'UTM content of the session.',
-      example: 'hero_cta',
-    }),
-    utmTerm: z.string().nullable().openapi({
-      description: 'UTM term of the session.',
-      example: 'web analytics',
-    }),
+    ...apiLocationFields,
+    ...apiVisitAttributionFields,
   })
   .openapi({
     description: 'Session metadata for a user session.',

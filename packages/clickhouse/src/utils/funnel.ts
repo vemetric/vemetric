@@ -1,6 +1,7 @@
 import { formatClickhouseDate } from '@vemetric/common/date';
 import type { FunnelStep } from '@vemetric/common/funnel';
 import { escape } from 'sqlstring';
+import { EVENT_FINAL_TABLE_NAME } from '../consts';
 import { buildEventFilterQuery } from './filters/event-filter';
 import { buildPageFilterQuery } from './filters/page-filter';
 
@@ -39,7 +40,7 @@ export const buildWindowFunnelSubquery = (
   endDate?: Date,
   windowHours: number = 168,
   filterQueries?: string,
-  fromClause: string = 'event_v2 FINAL',
+  fromClause: string = EVENT_FINAL_TABLE_NAME,
 ): string => {
   return `
     SELECT 

@@ -2,7 +2,15 @@ import { createHash } from 'node:crypto';
 import { EventNames } from '@vemetric/common/event';
 import type { FunnelStep } from '@vemetric/common/funnel';
 import type { Queue, Worker } from 'bullmq';
-import { clickhouseClient, clickhouseDevice, clickhouseEvent, clickhouseSession, clickhouseUser } from 'clickhouse';
+import {
+  clickhouseClient,
+  clickhouseDevice,
+  clickhouseEvent,
+  clickhouseSession,
+  clickhouseUser,
+  EVENT_FINAL_TABLE_NAME,
+  EVENT_TABLE_NAME,
+} from 'clickhouse';
 import { dbFunnel, generateUserId, prismaClient } from 'database';
 import Redis from 'ioredis';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -134,7 +142,7 @@ async function cleanupProject(context: ProjectContext) {
 }
 
 async function cleanupClickHouse(projectId: string) {
-  for (const table of ['event_v2', 'user', 'session_v3', 'device_v2']) {
+  for (const table of [EVENT_TABLE_NAME, 'user', 'session_v3', 'device_v2']) {
     await clickhouseClient.command({
       query: `ALTER TABLE ${table} DELETE WHERE projectId = {projectId:UInt64} SETTINGS mutations_sync = 2`,
       query_params: { projectId },
@@ -157,7 +165,7 @@ async function expireHubSessions(projectId: string) {
 }
 
 async function optimizeEvents() {
-  await clickhouseClient.command({ query: 'OPTIMIZE TABLE event_v2 FINAL' });
+  await clickhouseClient.command({ query: `OPTIMIZE TABLE ${EVENT_FINAL_TABLE_NAME}` });
 }
 
 async function waitForQueuesIdle(timeoutMs = 10000) {

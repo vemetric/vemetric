@@ -5,6 +5,7 @@ import {
   clickhouseGlobe,
   clickhouseSession,
   clickhouseUser,
+  EVENT_TABLE_NAME,
   EXAMPLE_EVENT,
   type ClickhouseEvent,
   type ClickhouseUser,
@@ -62,7 +63,7 @@ function createEvent(props: {
 async function resetFixtures() {
   const queryParams = { projectId: String(PROJECT_ID) };
   await clickhouseClient.command({
-    query: 'ALTER TABLE event_v2 DELETE WHERE projectId = {projectId:UInt64} SETTINGS mutations_sync = 2',
+    query: `ALTER TABLE ${EVENT_TABLE_NAME} DELETE WHERE projectId = {projectId:UInt64} SETTINGS mutations_sync = 2`,
     query_params: queryParams,
   });
   await clickhouseClient.command({

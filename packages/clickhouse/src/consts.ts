@@ -1,3 +1,5 @@
+export const EVENT_TABLE_NAME = 'event_v2';
+export const EVENT_FINAL_TABLE_NAME = `${EVENT_TABLE_NAME} FINAL`;
 export const HOUR_IN_SECONDS = 3600;
 export const GLOBE_H3_RESOLUTION = 1;
 export const ONLINE_USER_INTERVAL_SECONDS = 30;

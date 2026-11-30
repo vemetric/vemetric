@@ -1,5 +1,6 @@
 import type { ClickHouseClient } from '@clickhouse/client-web';
 import { ClickHouseLogLevel, createClient } from '@clickhouse/client-web';
+import { EVENT_TABLE_NAME } from 'clickhouse';
 import { dbProject } from 'database';
 import { referrers } from '../consts/referrers';
 import { logger } from '../utils/logger';
@@ -139,7 +140,7 @@ async function updateTable(
       query: `
         SELECT id, projectId, referrer, referrerUrl
         FROM ${tableName}
-        WHERE referrer <> '' ${tableName !== 'event_v2' ? 'AND deleted = 0' : ''}
+        WHERE referrer <> '' ${tableName !== EVENT_TABLE_NAME ? 'AND deleted = 0' : ''}
         ORDER BY ${tableName === 'session_v3' ? 'startedAt' : 'createdAt'} ASC
         LIMIT ${BATCH_SIZE}
         OFFSET ${offset}
@@ -186,7 +187,7 @@ async function updateReferrers() {
     const projectMap = new Map(projects.map((project) => [project.id, project]));
 
     // Process tables sequentially to avoid overwhelming the server
-    await updateTable(client, 'event_v2', projectMap);
+    await updateTable(client, EVENT_TABLE_NAME, projectMap);
     // Updates every stored revision. Sessions active during the run are also held in Redis, and their
     // next flush writes their previous referrer again; run it when little traffic is ongoing.
     await updateTable(client, 'session_v3', projectMap);

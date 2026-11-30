@@ -7,7 +7,7 @@ import type { IUserSortConfig } from '@vemetric/common/sort';
 import { escape } from 'sqlstring';
 import type { z } from 'zod';
 import { clickhouseClient, clickhouseInsert, ingestionInsertSettings } from '../client';
-import { GLOBE_H3_RESOLUTION } from '../consts';
+import { EVENT_FINAL_TABLE_NAME, EVENT_TABLE_NAME, GLOBE_H3_RESOLUTION } from '../consts';
 import type { DeviceData } from './device';
 import { EXAMPLE_DEVICE_DATA } from './device';
 import type { FilterOptions, ReferrerData, UrlData } from './session';
@@ -43,14 +43,14 @@ function mapFirstVisitRow(row: Record<string, unknown>): ClickhouseUserFirstVisi
 
 const BOUNCE_RATE_CALCULATION_QUERY = 'round(countIf(pageViews = 1) / count() * 100, 2)';
 
-export const EVENT_TABLE_NAME = 'event_v2';
+export { EVENT_FINAL_TABLE_NAME, EVENT_TABLE_NAME };
 // Raw event_v2 (no FINAL), mirroring sessionRows() in session.ts: used for high-frequency
 // aggregate charts, breakdowns, and existence checks where avoiding FINAL cuts peak RAM 5-13x
 // and latency 2-3x. Unmerged moved/retried rows are rare and collapse on background merges.
 const TABLE_NAME = EVENT_TABLE_NAME;
 // Deduplicated event_v2 (with FINAL): used where row/user identity or exact counts matter
 // (user list, live event feed, billing usage, funnels, globe).
-const DEDUPED_TABLE = `${TABLE_NAME} FINAL`;
+const FINAL_TABLE_NAME = EVENT_FINAL_TABLE_NAME;
 
 export type ClickhouseEvent = DeviceData &
   GeoData &
@@ -1029,7 +1029,7 @@ export const clickhouseEvent = {
     'getUsagePerProject',
     async (projectIds: Array<string>, startDate: Date, endDate: Date) => {
       const resultSet = await clickhouseClient.query({
-        query: `SELECT projectId, count() as events from ${DEDUPED_TABLE} WHERE projectId IN (${projectIds
+        query: `SELECT projectId, count() as events from ${FINAL_TABLE_NAME} WHERE projectId IN (${projectIds
           .map((id) => escape(id))
           .join(',')}) 
         AND createdAt >= toStartOfDay(parseDateTimeBestEffortOrNull('${formatClickhouseDate(startDate)}'))
@@ -1275,7 +1275,7 @@ export const clickhouseEvent = {
           SELECT e.*, usr.avatarUrl as avatarUrl
           FROM (
             SELECT ${EVENT_KEY_SELECTOR}
-            FROM ${DEDUPED_TABLE}
+            FROM ${FINAL_TABLE_NAME}
             WHERE projectId = ${escape(projectId)}
               AND isPageView <> 1
               ${cursorClause}

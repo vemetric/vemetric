@@ -2,7 +2,13 @@ import { mergeUserQueue } from '@vemetric/queues/merge-user-queue';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clickhouseClient } from '../../../packages/clickhouse/src/client';
 import { clickhouseDevice } from '../../../packages/clickhouse/src/models/device';
-import { clickhouseEvent, EXAMPLE_EVENT, type ClickhouseEvent } from '../../../packages/clickhouse/src/models/event';
+import {
+  clickhouseEvent,
+  EVENT_FINAL_TABLE_NAME,
+  EVENT_TABLE_NAME,
+  EXAMPLE_EVENT,
+  type ClickhouseEvent,
+} from '../../../packages/clickhouse/src/models/event';
 import { clickhouseSession, type ClickhouseSession } from '../../../packages/clickhouse/src/models/session';
 import { clickhouseUser } from '../../../packages/clickhouse/src/models/user';
 import { getDeviceId } from '../../../packages/clickhouse/src/utils/id';
@@ -123,7 +129,7 @@ const sessionsOf = async (userId: bigint) => {
 // Every event id is live exactly once across both users, whatever ClickHouse merged so far.
 async function liveRowsPerEvent() {
   const result = await clickhouseClient.query({
-    query: `SELECT id, count() AS live FROM event_v2 FINAL WHERE projectId = ${projectId} GROUP BY id`,
+    query: `SELECT id, count() AS live FROM ${EVENT_FINAL_TABLE_NAME} WHERE projectId = ${projectId} GROUP BY id`,
     format: 'JSONEachRow',
   });
   return (await result.json<{ id: string; live: string | number }>()).map((row) => Number(row.live));
@@ -141,7 +147,7 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('user merges against 
   beforeEach(async () => {
     vi.restoreAllMocks();
     await stateRedis().flushdb();
-    for (const table of ['event_v2', 'session_v3', 'device_v2', 'user'])
+    for (const table of [EVENT_TABLE_NAME, 'session_v3', 'device_v2', 'user'])
       await clickhouseClient.command({ query: `TRUNCATE TABLE ${table}` });
     await upsertUser(projectId, alice, {
       type: 'create',

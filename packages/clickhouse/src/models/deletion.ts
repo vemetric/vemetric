@@ -2,6 +2,7 @@ import type { ClickHouseClient } from '@clickhouse/client-web';
 import { formatClickhouseDate } from '@vemetric/common/date';
 import { escape } from 'sqlstring';
 import { clickhouseClient } from '../client';
+import { EVENT_TABLE_NAME } from './event';
 
 // Deleting analytics data (deleted projects, single users of a project) with lightweight deletes.
 //
@@ -25,7 +26,7 @@ import { clickhouseClient } from '../client';
 // so `checkTableList` succeeds and deletions cover both tables during the transition window.
 export const DELETION_TABLES = [
   { table: 'event', userIdColumn: 'userId', timeColumn: 'createdAt' },
-  { table: 'event_v2', userIdColumn: 'userId', timeColumn: 'createdAt' },
+  { table: EVENT_TABLE_NAME, userIdColumn: 'userId', timeColumn: 'createdAt' },
   { table: 'session_v3', userIdColumn: 'userId', timeColumn: 'startedAt' },
   { table: 'device_v2', userIdColumn: 'userId', timeColumn: 'createdAt' },
   { table: 'user', userIdColumn: 'id', timeColumn: 'createdAt' },
@@ -171,11 +172,11 @@ async function buildUnmergedMovedEventDeleteStatements(
       const beforeClause = before ? ` AND createdAt < toDateTime64('${before}', 3, 'UTC')` : '';
       const keys = await query<{ createdAt: string; id: string }>(
         `SELECT createdAt, id
-         FROM event_v2
+         FROM ${EVENT_TABLE_NAME}
          WHERE projectId = ${project}${beforeClause}
            AND (createdAt, id) IN (
              SELECT createdAt, id
-             FROM event_v2
+             FROM ${EVENT_TABLE_NAME}
              WHERE projectId = ${project} AND userId IN (${users})${beforeClause}
            )
          GROUP BY createdAt, id
@@ -187,8 +188,8 @@ async function buildUnmergedMovedEventDeleteStatements(
           .map(({ createdAt, id }) => `(toDateTime64(${escape(createdAt)}, 3, 'UTC'), ${escape(id)})`)
           .join(', ');
         statements.push({
-          table: 'event_v2',
-          sql: `DELETE FROM \`event_v2\` WHERE projectId = ${project} AND (createdAt, id) IN (${tupleList})`,
+          table: EVENT_TABLE_NAME,
+          sql: `DELETE FROM \`${EVENT_TABLE_NAME}\` WHERE projectId = ${project} AND (createdAt, id) IN (${tupleList})`,
         });
       }
     }

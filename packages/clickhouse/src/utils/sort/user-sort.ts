@@ -1,6 +1,7 @@
 import { formatClickhouseDate } from '@vemetric/common/date';
 import type { IUserSortConfig } from '@vemetric/common/sort';
 import { escape } from 'sqlstring';
+import { EVENT_FINAL_TABLE_NAME } from '../../consts';
 import { buildEventFilterQueries } from '../filters/event-filter';
 
 export const buildUserSortQueries = (
@@ -20,7 +21,7 @@ export const buildUserSortQueries = (
     return {
       joinClause: `LEFT JOIN (
         SELECT userId, maxOrNull(createdAt) as lastEventFiredAt
-        FROM event_v2 FINAL
+        FROM ${EVENT_FINAL_TABLE_NAME}
         WHERE projectId=${escape(projectId)}
           ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
           ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}

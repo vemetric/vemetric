@@ -1,6 +1,6 @@
 import type { ClickHouseClient } from '@clickhouse/client-web';
 import { ClickHouseLogLevel, createClient } from '@clickhouse/client-web';
-import { EVENT_TABLE_NAME } from 'clickhouse';
+import { EVENT_TABLE_NAME, waitForMutations } from 'clickhouse';
 import { dbProject } from 'database';
 import { referrers } from '../consts/referrers';
 import { logger } from '../utils/logger';
@@ -15,29 +15,6 @@ const MAX_PARALLEL_UPDATES = 50;
 // Helper function to chunk array into smaller arrays
 function chunkArray<T>(array: T[], size: number): T[][] {
   return Array.from({ length: Math.ceil(array.length / size) }, (_, i) => array.slice(i * size, i * size + size));
-}
-
-async function waitForMutations(client: ClickHouseClient, tableName: string) {
-  while (true) {
-    const result = await client.query({
-      query: `
-        SELECT count() as count 
-        FROM system.mutations 
-        WHERE table = '${tableName}' 
-        AND is_done = 0
-      `,
-      format: 'JSONEachRow',
-    });
-
-    const [{ count }] = (await result.json()) as [{ count: number }];
-
-    if (count < 1000) {
-      return;
-    }
-
-    logger.info(`Waiting for ${count} mutations to complete on ${tableName}...`);
-    await new Promise((resolve) => setTimeout(resolve, MUTATION_CHECK_INTERVAL));
-  }
 }
 
 async function processBatch(
@@ -119,7 +96,12 @@ async function processBatch(
     );
 
     // Wait for mutations to complete before processing next batch
-    await waitForMutations(client, tableName);
+    await waitForMutations([tableName], {
+      client,
+      maxPending: 999,
+      pollIntervalMs: MUTATION_CHECK_INTERVAL,
+      onPending: (pending) => logger.info(`Waiting for ${pending.length} mutations to complete on ${tableName}...`),
+    });
   }
 
   return rows.length;

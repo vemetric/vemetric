@@ -3,6 +3,7 @@ import { formatClickhouseDate } from '@vemetric/common/date';
 import { escape } from 'sqlstring';
 import { clickhouseClient } from '../client';
 import { EVENT_TABLE_NAME } from './event';
+import { runMutationStatements } from '../utils/mutations';
 
 // Deleting analytics data (deleted projects, single users of a project) with lightweight deletes.
 //
@@ -32,13 +33,8 @@ export const DELETION_TABLES = [
   { table: 'user', userIdColumn: 'id', timeColumn: 'createdAt' },
 ] as const;
 
-const POLL_INTERVAL_MS = 5_000;
 const DEFAULT_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 const CHUNK_SIZE = 500;
-// Keep each explicit (createdAt, id) DELETE statement well under ClickHouse's 256 KiB default max_query_size.
-const EVENT_KEY_CHUNK_SIZE = 1_000;
-// Cap concurrent unfinished mutations per wave well below ClickHouse's default delay/throw limits (500/1000).
-const MAX_IN_FLIGHT_MUTATIONS = 50;
 
 // Ids are numeric (UInt64), checked before they are inlined.
 const toUInt64List = (ids: Array<string | bigint>) => {
@@ -93,68 +89,6 @@ async function checkTableList(client: ClickHouseClient = clickhouseClient) {
   }
 }
 
-async function serverNow() {
-  const [row] = await query<{ now: string }>('SELECT toString(now()) AS now');
-  return row.now;
-}
-
-/**
- * Waits until every mutation started on `tables` since `since` is done. Past the deadline the unfinished ones are
- * killed and it throws, with the last failure reason if ClickHouse reported one.
- */
-async function waitForMutations(tables: string[], since: string, timeoutMs: number) {
-  const deadline = Date.now() + timeoutMs;
-  let lastFailReason = '';
-  for (;;) {
-    const pending = await query<{ table: string; mutation_id: string; latest_fail_reason: string }>(
-      `SELECT table, mutation_id, latest_fail_reason FROM system.mutations
-       WHERE database = currentDatabase() AND table IN {tables:Array(String)} AND create_time >= {since:DateTime}
-         AND is_done = 0`,
-      { tables, since },
-    );
-    if (pending.length === 0) return;
-
-    const failed = pending.find((mutation) => mutation.latest_fail_reason);
-    if (failed) lastFailReason = `${failed.table}: ${failed.latest_fail_reason}`;
-    if (Date.now() > deadline) {
-      await killMutations(pending);
-      throw new Error(
-        `Mutations not done after ${timeoutMs / 1000}s, killed: ${pending.map((m) => `${m.table} ${m.mutation_id}`).join(', ')}` +
-          (lastFailReason ? `. Last failure: ${lastFailReason}` : ''),
-      );
-    }
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-  }
-}
-
-// Mutation ids are numbered per table, so the same id can exist on another table: kill exact (table, id) pairs.
-async function killMutations(mutations: Array<{ table: string; mutation_id: string }>) {
-  for (const value of mutations.flatMap((mutation) => [mutation.table, mutation.mutation_id])) {
-    if (!/^[\w.-]+$/.test(value)) throw new Error(`Unexpected mutation table or id: ${value}`);
-  }
-  const pairs = mutations.map((mutation) => `('${mutation.table}', '${mutation.mutation_id}')`).join(', ');
-  await clickhouseClient.command({
-    query: `KILL MUTATION WHERE database = currentDatabase() AND (table, mutation_id) IN (${pairs})`,
-  });
-}
-
-async function runStatements(statements: Array<{ table: string; sql: string }>, timeoutMs: number) {
-  if (statements.length === 0) return;
-  const deadline = Date.now() + timeoutMs;
-  for (let offset = 0; offset < statements.length; offset += MAX_IN_FLIGHT_MUTATIONS) {
-    const wave = statements.slice(offset, offset + MAX_IN_FLIGHT_MUTATIONS);
-    const since = await serverNow();
-    for (const { sql } of wave) {
-      await clickhouseClient.command({
-        query: sql,
-        clickhouse_settings: { lightweight_deletes_sync: '0', mutations_sync: '0' },
-      });
-    }
-    const remainingMs = Math.max(0, deadline - Date.now());
-    await waitForMutations(Array.from(new Set(wave.map((statement) => statement.table))), since, remainingMs);
-  }
-}
-
 /**
  * Finds only the `event_v2` keys whose latest revision belongs to `users` (respecting `before`)
  * AND that still have an unmerged older revision owned by another user (e.g. a merged-away
@@ -182,9 +116,9 @@ async function buildUnmergedMovedEventDeleteStatements(
          GROUP BY createdAt, id
          HAVING argMax(userId, revision) IN (${users}) AND countIf(userId NOT IN (${users})) > 0`,
       );
-      for (let i = 0; i < keys.length; i += EVENT_KEY_CHUNK_SIZE) {
+      for (let i = 0; i < keys.length; i += CHUNK_SIZE) {
         const tupleList = keys
-          .slice(i, i + EVENT_KEY_CHUNK_SIZE)
+          .slice(i, i + CHUNK_SIZE)
           .map(({ createdAt, id }) => `(toDateTime64(${escape(createdAt)}, 3, 'UTC'), ${escape(id)})`)
           .join(', ');
         statements.push({
@@ -211,7 +145,7 @@ export const clickhouseDeletion = {
         statements.push({ table, sql: `DELETE FROM \`${table}\` WHERE projectId IN (${ids})` });
       }
     }
-    await runStatements(statements, timeoutMs);
+    await runMutationStatements(statements, { timeoutMs });
   },
 
   /** With `before`, only what the hub accepted before that time. */
@@ -260,15 +194,15 @@ export const clickhouseDeletion = {
         })),
       ),
     ];
-    await runStatements(statements, timeoutMs);
+    await runMutationStatements(statements, { timeoutMs });
   },
 
   /** Physically removes all rows hidden by lightweight deletes (rewrites only the parts that have masked rows). */
   applyDeletedMasks: async (timeoutMs = DEFAULT_TIMEOUT_MS) => {
     await checkTableList();
-    await runStatements(
+    await runMutationStatements(
       DELETION_TABLES.map(({ table }) => ({ table, sql: `ALTER TABLE \`${table}\` APPLY DELETED MASK` })),
-      timeoutMs,
+      { timeoutMs },
     );
   },
 

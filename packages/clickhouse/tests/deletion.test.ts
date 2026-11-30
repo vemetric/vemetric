@@ -88,11 +88,11 @@ describe('clickhouseDeletion', () => {
   });
 
   it('runs mutations in bounded waves so large batches never exceed ClickHouse mutation limits', async () => {
-    const manyMovedKeys = Array.from({ length: 55_000 }, (_, i) => ({
+    const manyMovedKeys = Array.from({ length: 27_500 }, (_, i) => ({
       createdAt: '2026-11-20 10:00:00.000',
       id: `evt-${i}`,
     }));
-    // 5 standard table statements + 55 key-chunk statements = 60 statements -> 2 waves (50 + 10)
+    // 55 key-chunk statements (500 keys each) + 5 standard table statements = 60 statements -> 2 waves (50 + 10)
     const answers: unknown[][] = [
       SCHEMA,
       manyMovedKeys,

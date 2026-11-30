@@ -19,6 +19,7 @@
 // then pirsch. `--execute` runs one table and waits until its mutation is done.
 import type { ClickHouseClient } from '@clickhouse/client-web';
 import { createClient } from '@clickhouse/client-web';
+import { waitForMutations } from 'clickhouse';
 import { referrers } from '../consts/referrers';
 
 const TABLES = ['session_v3', 'event_v2', 'user'] as const;
@@ -129,23 +130,6 @@ function buildPirschStatement(table: 'session_v3' | 'event_v2') {
   WHERE importSource = 'pirsch' AND referrerType NOT IN (${VEMETRIC_TYPES.map(quote).join(', ')})`;
 }
 
-async function waitForMutations(client: ClickHouseClient, table: string) {
-  while (true) {
-    const result = await client.query({
-      query: `SELECT count() AS running, sum(parts_to_do) AS partsToDo, any(latest_fail_reason) AS failReason
-        FROM system.mutations WHERE database = currentDatabase() AND table = {table:String} AND is_done = 0`,
-      query_params: { table },
-      format: 'JSONEachRow',
-    });
-    const [row] = (await result.json()) as Array<{ running: string; partsToDo: string; failReason: string }>;
-    if (Number(row?.running ?? 0) === 0) return;
-    console.log(
-      `  ${table}: ${row!.partsToDo} parts to do${row!.failReason ? `, last failure: ${row!.failReason}` : ''}`,
-    );
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  }
-}
-
 async function check(client: ClickHouseClient, keys: string[]) {
   for (const table of TABLES) {
     const result = await client.query({
@@ -220,7 +204,15 @@ async function main() {
 
       const startedAt = Date.now();
       await client.command({ query: sql });
-      await waitForMutations(client, t);
+      await waitForMutations([t], {
+        client,
+        pollIntervalMs: 1_000,
+        onPending: (pending) => {
+          const partsToDo = pending.reduce((sum, m) => sum + Number(m.parts_to_do ?? 0), 0);
+          const failReason = pending.find((m) => m.latest_fail_reason)?.latest_fail_reason;
+          console.log(`  ${t}: ${partsToDo} parts to do${failReason ? `, last failure: ${failReason}` : ''}`);
+        },
+      });
       console.log(`  ${t}: done in ${((Date.now() - startedAt) / 1000).toFixed(1)} s\n`);
     }
 

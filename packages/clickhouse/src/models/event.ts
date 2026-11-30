@@ -120,20 +120,8 @@ const JSON_KEYS: Array<keyof ClickhouseEvent> = ['queryParams', 'requestHeaders'
 const BIGINT_KEYS = EVENT_KEYS.filter((key) => typeof EXAMPLE_EVENT[key] === 'bigint');
 
 // Track the stored ReplacingMergeTree revision for events read from ClickHouse without exposing
-// an extra enumerable field on ClickhouseEvent. moveEvents uses it so every move strictly beats
-// the previous revision even under clock skew across worker replicas.
+// an extra enumerable field on ClickhouseEvent, so moveEvents writes `previousRevision + 1`.
 const eventRevisions = new WeakMap<ClickhouseEvent, bigint>();
-let lastMoveRevision = BigInt(1);
-
-function nextMoveRevision(previousRevision?: bigint): bigint {
-  const nowMicros = BigInt(Date.now()) * BigInt(1000);
-  const minAfterPrevious = (previousRevision ?? BigInt(1)) + BigInt(1);
-  const minAfterLast = lastMoveRevision + BigInt(1);
-  let next = nowMicros > minAfterPrevious ? nowMicros : minAfterPrevious;
-  if (minAfterLast > next) next = minAfterLast;
-  lastMoveRevision = next;
-  return next;
-}
 
 const mapRowToEvent = (row: Record<string, any>): ClickhouseEvent => {
   const event: ClickhouseEvent = JSON.parse(jsonStringify(EXAMPLE_EVENT));
@@ -1167,7 +1155,7 @@ export const clickhouseEvent = {
         table: TABLE_NAME,
         values: moves.slice(offset, offset + BATCH_SIZE).map(({ from, to }) => ({
           ...to,
-          revision: String(nextMoveRevision(eventRevisions.get(from))),
+          revision: String((eventRevisions.get(from) ?? BigInt(1)) + BigInt(1)),
         })),
       });
     }

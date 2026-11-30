@@ -1,5 +1,5 @@
 import { formatClickhouseDate } from '@vemetric/common/date';
-import type { ClickhouseEvent, ClickhouseSession } from 'clickhouse';
+import type { ClickhouseEvent, ClickhouseSession, EventRevisionRow } from 'clickhouse';
 import { clickhouseDevice, clickhouseEvent, clickhouseSession, getDeviceId } from 'clickhouse';
 import { insertDeviceIfNotExists } from './device';
 import { logger } from './logger';
@@ -141,7 +141,7 @@ async function mergeIntoTargets(
   };
   const movingEvents = sourceEvents
     .map((event) => ({ event, index: eventEntry(event) }))
-    .filter((item): item is { event: ClickhouseEvent; index: number } => item.index !== undefined && item.index >= 0);
+    .filter((item): item is { event: EventRevisionRow; index: number } => item.index !== undefined && item.index >= 0);
 
   // A placeholder in Redis means a session job has started but not initialized the session yet.
   if (waitForPendingSessions) {

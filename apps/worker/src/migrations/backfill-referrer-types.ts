@@ -19,15 +19,16 @@
 // then pirsch. `--execute` runs one table and waits until its mutation is done.
 import type { ClickHouseClient } from '@clickhouse/client-web';
 import { createClient } from '@clickhouse/client-web';
+import { waitForMutations } from 'clickhouse';
 import { referrers } from '../consts/referrers';
 
-const TABLES = ['session_v3', 'event', 'user'] as const;
+const TABLES = ['session_v3', 'event_v2', 'user'] as const;
 type Table = (typeof TABLES)[number];
 
 // Tombstones (`deleted = 1`, e.g. sessions deleted by user merges) only carry the key columns, so the referrer
-// columns have their defaults (`unknown` without a referrer). Reads never see them, so they're skipped. `event` has
+// columns have their defaults (`unknown` without a referrer). Reads never see them, so they're skipped. `event_v2` has
 // no tombstones.
-const notDeleted = (table: Table) => (table === 'event' ? '' : 'deleted = 0 AND ');
+const notDeleted = (table: Table) => (table === 'event_v2' ? '' : 'deleted = 0 AND ');
 // Imported rows keep the importer's names and types, which the Pirsch statement handles (`user` has no imports).
 const ownData = (table: Table) => (table === 'user' ? '' : "importSource = '' AND ");
 
@@ -117,7 +118,7 @@ const PIRSCH_DIRECT_HOSTS: Array<[string, string]> = [
   ['ecosia.org', 'search'],
 ];
 
-function buildPirschStatement(table: 'session_v3' | 'event') {
+function buildPirschStatement(table: 'session_v3' | 'event_v2') {
   return `ALTER TABLE ${table} UPDATE referrerType = multiIf(
     referrer = '' AND referrerUrl = '', 'none',
     referrerType = 'Direct', transform(replaceRegexpOne(domain(referrerUrl), '^www\\\\.', ''),
@@ -129,23 +130,6 @@ function buildPirschStatement(table: 'session_v3' | 'event') {
   WHERE importSource = 'pirsch' AND referrerType NOT IN (${VEMETRIC_TYPES.map(quote).join(', ')})`;
 }
 
-async function waitForMutations(client: ClickHouseClient, table: string) {
-  while (true) {
-    const result = await client.query({
-      query: `SELECT count() AS running, sum(parts_to_do) AS partsToDo, any(latest_fail_reason) AS failReason
-        FROM system.mutations WHERE database = currentDatabase() AND table = {table:String} AND is_done = 0`,
-      query_params: { table },
-      format: 'JSONEachRow',
-    });
-    const [row] = (await result.json()) as Array<{ running: string; partsToDo: string; failReason: string }>;
-    if (Number(row?.running ?? 0) === 0) return;
-    console.log(
-      `  ${table}: ${row!.partsToDo} parts to do${row!.failReason ? `, last failure: ${row!.failReason}` : ''}`,
-    );
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  }
-}
-
 async function check(client: ClickHouseClient, keys: string[]) {
   for (const table of TABLES) {
     const result = await client.query({
@@ -155,7 +139,7 @@ async function check(client: ClickHouseClient, keys: string[]) {
     const [{ rows }] = (await result.json()) as Array<{ rows: string }>;
     console.log(`${table}: ${rows} rows still to change`);
   }
-  for (const table of ['session_v3', 'event']) {
+  for (const table of ['session_v3', 'event_v2']) {
     const result = await client.query({
       query: `SELECT count() AS rows FROM ${table}
         WHERE importSource = 'pirsch' AND referrerType NOT IN (${VEMETRIC_TYPES.map(quote).join(', ')})`,
@@ -181,10 +165,10 @@ async function main() {
     throw new Error(`--table must be one of ${[...TABLES, 'pirsch'].join(', ')}`);
   }
   if (partition && (!table || table === 'user' || table === 'pirsch')) {
-    throw new Error('--partition only works with --table=session_v3 or --table=event');
+    throw new Error('--partition only works with --table=session_v3 or --table=event_v2');
   }
   if (execute && !table) {
-    throw new Error('--execute needs --table: run one table at a time (session_v3, event, user, pirsch)');
+    throw new Error('--execute needs --table: run one table at a time (session_v3, event_v2, user, pirsch)');
   }
 
   const client = createClient({
@@ -211,7 +195,7 @@ async function main() {
     }
     if (!table || table === 'pirsch') {
       statements.push({ table: 'session_v3', sql: buildPirschStatement('session_v3') });
-      statements.push({ table: 'event', sql: buildPirschStatement('event') });
+      statements.push({ table: 'event_v2', sql: buildPirschStatement('event_v2') });
     }
 
     for (const { table: t, sql } of statements) {
@@ -220,7 +204,15 @@ async function main() {
 
       const startedAt = Date.now();
       await client.command({ query: sql });
-      await waitForMutations(client, t);
+      await waitForMutations([t], {
+        client,
+        pollIntervalMs: 1_000,
+        onPending: (pending) => {
+          const partsToDo = pending.reduce((sum, m) => sum + Number(m.parts_to_do ?? 0), 0);
+          const failReason = pending.find((m) => m.latest_fail_reason)?.latest_fail_reason;
+          console.log(`  ${t}: ${partsToDo} parts to do${failReason ? `, last failure: ${failReason}` : ''}`);
+        },
+      });
       console.log(`  ${t}: done in ${((Date.now() - startedAt) / 1000).toFixed(1)} s\n`);
     }
 

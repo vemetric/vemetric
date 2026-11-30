@@ -93,7 +93,7 @@ async function runHealthCheck(): Promise<void> {
 
     const query = `
       SELECT customData
-      FROM event
+      FROM event_v2
       WHERE projectId = {projectId: String} AND name = {eventName: String}
       ORDER BY createdAt DESC
       LIMIT 1

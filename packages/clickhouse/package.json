@@ -8,6 +8,8 @@
   "scripts": {
     "migrate-local": "dotenv -e ../../.env -- clickhouse-migrations migrate --migrations-home=./migrations",
     "migrate-prod": "clickhouse-migrations migrate --migrations-home=./migrations",
+    "backfill-event": "bun ./src/scripts/backfill-event.ts",
+    "backfill-event-local": "dotenv -e ../../.env -- bun ./src/scripts/backfill-event.ts",
     "lint": "eslint . --max-warnings 0",
     "tsc": "tsc --noEmit",
     "test": "vitest run",

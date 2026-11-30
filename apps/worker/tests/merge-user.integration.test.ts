@@ -2,7 +2,13 @@ import { mergeUserQueue } from '@vemetric/queues/merge-user-queue';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clickhouseClient } from '../../../packages/clickhouse/src/client';
 import { clickhouseDevice } from '../../../packages/clickhouse/src/models/device';
-import { clickhouseEvent, EXAMPLE_EVENT, type ClickhouseEvent } from '../../../packages/clickhouse/src/models/event';
+import {
+  clickhouseEvent,
+  EVENT_FINAL_TABLE_NAME,
+  EVENT_TABLE_NAME,
+  EXAMPLE_EVENT,
+  type ClickhouseEvent,
+} from '../../../packages/clickhouse/src/models/event';
 import { clickhouseSession, type ClickhouseSession } from '../../../packages/clickhouse/src/models/session';
 import { clickhouseUser } from '../../../packages/clickhouse/src/models/user';
 import { getDeviceId } from '../../../packages/clickhouse/src/utils/id';
@@ -103,19 +109,18 @@ async function merge(cutoffMinutes: number) {
   return reconcileUser(projectId, anonymous);
 }
 
-// Grouped per session too: an event moved to another session of the same user keeps its cancelled
-// row in the old session until ClickHouse collapses them (as the user detail page reads them).
 const eventsOf = async (userId: bigint) => {
-  const result = await clickhouseClient.query({
-    query: `SELECT id, any(pathname) AS pathname, sessionId, any(createdAt) AS createdAt,
-        any(userIdentifier) AS userIdentifier, any(userDisplayName) AS userDisplayName
-      FROM event WHERE projectId = ${projectId} AND userId = ${userId}
-      GROUP BY id, sessionId HAVING sum(sign) > 0 ORDER BY createdAt`,
-    format: 'JSONEachRow',
-  });
-  return result.json<
-    Pick<ClickhouseEvent, 'id' | 'pathname' | 'sessionId' | 'createdAt' | 'userIdentifier' | 'userDisplayName'>
-  >();
+  const events = await clickhouseEvent.findByUserId(projectId, userId);
+  return events
+    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id.localeCompare(b.id)))
+    .map(({ id, pathname, sessionId, createdAt, userIdentifier, userDisplayName }) => ({
+      id,
+      pathname,
+      sessionId,
+      createdAt,
+      userIdentifier,
+      userDisplayName,
+    }));
 };
 const sessionsOf = async (userId: bigint) => {
   await flushSessionBuffer();
@@ -124,7 +129,7 @@ const sessionsOf = async (userId: bigint) => {
 // Every event id is live exactly once across both users, whatever ClickHouse merged so far.
 async function liveRowsPerEvent() {
   const result = await clickhouseClient.query({
-    query: `SELECT id, sum(sign) AS live FROM event WHERE projectId = ${projectId} GROUP BY id`,
+    query: `SELECT id, count() AS live FROM ${EVENT_FINAL_TABLE_NAME} WHERE projectId = ${projectId} GROUP BY id`,
     format: 'JSONEachRow',
   });
   return (await result.json<{ id: string; live: string | number }>()).map((row) => Number(row.live));
@@ -142,7 +147,7 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('user merges against 
   beforeEach(async () => {
     vi.restoreAllMocks();
     await stateRedis().flushdb();
-    for (const table of ['event', 'session_v3', 'device_v2', 'user'])
+    for (const table of [EVENT_TABLE_NAME, 'session_v3', 'device_v2', 'user'])
       await clickhouseClient.command({ query: `TRUNCATE TABLE ${table}` });
     await upsertUser(projectId, alice, {
       type: 'create',
@@ -533,5 +538,28 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('user merges against 
       ['/dashboard', 'T'],
     ]);
     expect((await getUser(projectId, alice))?.identifier).toBe('alice');
+  });
+
+  it('preserves same-millisecond events across two devices merged into one user', async () => {
+    await visit(alice, 'T', [[10, '/dashboard']]);
+    await visit(anonymous, 'S', [[10, '/landing']]);
+    await merge(15);
+
+    expect(await eventsOf(anonymous)).toHaveLength(0);
+    expect((await eventsOf(alice)).map((e) => e.pathname).sort()).toEqual(['/dashboard', '/landing']);
+    expect(await liveRowsPerEvent()).toEqual([1, 1]);
+  });
+
+  it('keeps moved events intact when a late initial insert retry arrives after the merge', async () => {
+    const [initial] = await visit(anonymous, 'S', [[0, '/landing']]);
+    await merge(10);
+    expect((await eventsOf(alice)).map((e) => [e.pathname, e.userIdentifier])).toEqual([['/landing', 'alice']]);
+
+    // A retried event-worker job re-inserts the initial anonymous row at revision 1; the moved
+    // revision (> 1) must continue winning.
+    await clickhouseEvent.insert([initial!]);
+    expect(await eventsOf(anonymous)).toHaveLength(0);
+    expect((await eventsOf(alice)).map((e) => [e.pathname, e.userIdentifier])).toEqual([['/landing', 'alice']]);
+    expect(await liveRowsPerEvent()).toEqual([1]);
   });
 });

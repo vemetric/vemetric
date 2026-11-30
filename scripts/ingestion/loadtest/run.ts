@@ -284,11 +284,22 @@ await Promise.all(queues.map((queue) => queue.close()));
 await redis.quit();
 
 // --- Verification ----------------------------------------------------------------------------
+const tables = new Set(
+  (
+    await clickhouseQuery<{ name: string }>(
+      clickhouseDb,
+      'SELECT name FROM system.tables WHERE database = currentDatabase()',
+    )
+  ).map((t) => t.name),
+);
+const hasEventV2 = tables.has('event_v2');
 const one = async (query: string) =>
   Number(Object.values((await clickhouseQuery<Record<string, number>>(clickhouseDb, query))[0] ?? {})[0] ?? 0);
 const projectFilter = `projectId = ${PROJECT.id}`;
 const stored = {
-  events: await one(`SELECT sum(sign) FROM event WHERE ${projectFilter}`),
+  events: hasEventV2
+    ? await one(`SELECT count() FROM event_v2 FINAL WHERE ${projectFilter}`)
+    : await one(`SELECT sum(sign) FROM event WHERE ${projectFilter}`),
   sessions: await one(
     `SELECT count() FROM (SELECT id, argMax(deleted, revision) AS d FROM session_v3 WHERE ${projectFilter} GROUP BY id) WHERE d = 0`,
   ),
@@ -316,7 +327,9 @@ Object.assign(stored, {
   anonymousDevices: await one(
     `SELECT count() FROM (SELECT userId, id, argMax(deleted, revision) AS d FROM device_v2 WHERE ${projectFilter} GROUP BY userId, id) WHERE d = 0 AND ${anonymous}`,
   ),
-  identifiedEvents: await one(`SELECT sum(sign) FROM event WHERE ${projectFilter} AND ${identified}`),
+  identifiedEvents: hasEventV2
+    ? await one(`SELECT count() FROM event_v2 FINAL WHERE ${projectFilter} AND ${identified}`)
+    : await one(`SELECT sum(sign) FROM event WHERE ${projectFilter} AND ${identified}`),
   identifiedUsers: await one(`SELECT uniqExact(id) FROM user WHERE ${projectFilter}`),
 });
 const { sessions: _sessions, devices: _devices, ...comparable } = stored as Record<string, number>;

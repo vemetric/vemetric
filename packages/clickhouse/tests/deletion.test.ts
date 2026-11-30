@@ -11,15 +11,20 @@ type TableColumns = { table: string; columns: string[] };
 const SCHEMA: TableColumns[] = [
   { table: '_migrations', columns: ['version', 'checksum'] },
   { table: 'event', columns: ['projectId', 'userId', 'createdAt'] },
+  { table: 'event_v2', columns: ['projectId', 'userId', 'createdAt'] },
   { table: 'session_v3', columns: ['projectId', 'userId', 'startedAt'] },
   { table: 'device_v2', columns: ['projectId', 'userId', 'id', 'createdAt'] },
   { table: 'user', columns: ['projectId', 'id', 'identifier', 'createdAt'] },
 ];
 
-// Answers the queries in the order deletion.ts sends them: table list check, server time, then one
-// `system.mutations` poll per entry of `polls`.
-function mockQueries(polls: Mutation[][], schema: TableColumns[] = SCHEMA) {
-  const answers: unknown[][] = [schema, [{ now: '2026-11-18 03:00:00' }], ...polls];
+// Answers the queries in the order deletion.ts sends them: table list check, optional event_v2 key
+// lookups (for deleteUsers), server time, then one `system.mutations` poll per entry of `polls`.
+function mockQueries(
+  polls: Mutation[][],
+  schema: TableColumns[] = SCHEMA,
+  eventV2KeyResponses: Array<Array<{ createdAt: string; id: string }>> = [],
+) {
+  const answers: unknown[][] = [schema, ...eventV2KeyResponses, [{ now: '2026-11-18 03:00:00' }], ...polls];
   vi.mocked(clickhouseClient.query).mockImplementation(
     async () => ({ json: async () => answers.shift() ?? [] }) as never,
   );
@@ -46,27 +51,74 @@ describe('clickhouseDeletion', () => {
     await expect(done).resolves.toBeUndefined();
     expect(commands()).toEqual([
       'DELETE FROM `event` WHERE projectId IN (1, 2)',
+      'DELETE FROM `event_v2` WHERE projectId IN (1, 2)',
       'DELETE FROM `session_v3` WHERE projectId IN (1, 2)',
       'DELETE FROM `device_v2` WHERE projectId IN (1, 2)',
       'DELETE FROM `user` WHERE projectId IN (1, 2)',
     ]);
   });
 
-  it('deletes single users with the user id column of each table', async () => {
-    mockQueries([[]]);
+  it('deletes single users with the user id column of each table and explicit keys for unmerged moved event_v2 rows', async () => {
+    mockQueries([[]], SCHEMA, [[{ createdAt: '2026-11-20 10:00:00.123', id: 'evt-1' }]]);
 
     await clickhouseDeletion.deleteUsers([{ projectId: '5', userIds: ['10', '11'] }], 60_000);
 
     expect(commands()).toEqual([
+      "DELETE FROM `event_v2` WHERE projectId = 5 AND (createdAt, id) IN ((toDateTime64('2026-11-20 10:00:00.123', 3, 'UTC'), 'evt-1'))",
       'DELETE FROM `event` WHERE (projectId = 5 AND userId IN (10, 11))',
+      'DELETE FROM `event_v2` WHERE (projectId = 5 AND userId IN (10, 11))',
       'DELETE FROM `session_v3` WHERE (projectId = 5 AND userId IN (10, 11))',
       'DELETE FROM `device_v2` WHERE (projectId = 5 AND userId IN (10, 11))',
       'DELETE FROM `user` WHERE (projectId = 5 AND id IN (10, 11))',
     ]);
   });
 
+  it('issues only one event_v2 mutation per user chunk when there are no unmerged moved rows', async () => {
+    mockQueries([[]], SCHEMA, [[]]);
+
+    await clickhouseDeletion.deleteUsers([{ projectId: '5', userIds: ['10'] }], 60_000);
+
+    expect(commands()).toEqual([
+      'DELETE FROM `event` WHERE (projectId = 5 AND userId IN (10))',
+      'DELETE FROM `event_v2` WHERE (projectId = 5 AND userId IN (10))',
+      'DELETE FROM `session_v3` WHERE (projectId = 5 AND userId IN (10))',
+      'DELETE FROM `device_v2` WHERE (projectId = 5 AND userId IN (10))',
+      'DELETE FROM `user` WHERE (projectId = 5 AND id IN (10))',
+    ]);
+  });
+
+  it('runs mutations in bounded waves so large batches never exceed ClickHouse mutation limits', async () => {
+    const manyMovedKeys = Array.from({ length: 27_500 }, (_, i) => ({
+      createdAt: '2026-11-20 10:00:00.000',
+      id: `evt-${i}`,
+    }));
+    // 55 key-chunk statements (500 keys each) + 5 standard table statements = 60 statements -> 2 waves (50 + 10)
+    const answers: unknown[][] = [
+      SCHEMA,
+      manyMovedKeys,
+      [{ now: '2026-11-18 03:00:00' }],
+      [], // wave 1 done
+      [{ now: '2026-11-18 03:00:05' }],
+      [], // wave 2 done
+    ];
+    vi.mocked(clickhouseClient.query).mockImplementation(
+      async () => ({ json: async () => answers.shift() ?? [] }) as never,
+    );
+
+    await clickhouseDeletion.deleteUsers([{ projectId: '5', userIds: ['10'] }], 60_000);
+
+    expect(commands()).toHaveLength(60);
+    const mutationPolls = vi
+      .mocked(clickhouseClient.query)
+      .mock.calls.filter(([params]) => params.query.includes('FROM system.mutations'));
+    expect(mutationPolls).toHaveLength(2);
+  });
+
   it('deletes only what users tracked before a time, and combines projects in one statement per table', async () => {
-    mockQueries([[]]);
+    mockQueries([[]], SCHEMA, [
+      [{ createdAt: '2026-11-20 12:00:00.000', id: 'evt-before' }],
+      [{ createdAt: '2026-11-20 14:00:00.000', id: 'evt-other' }],
+    ]);
 
     await clickhouseDeletion.deleteUsers(
       [
@@ -78,7 +130,10 @@ describe('clickhouseDeletion', () => {
 
     const before = "toDateTime64('2026-11-20 13:54:00.123', 3, 'UTC')";
     expect(commands()).toEqual([
+      "DELETE FROM `event_v2` WHERE projectId = 5 AND (createdAt, id) IN ((toDateTime64('2026-11-20 12:00:00.000', 3, 'UTC'), 'evt-before'))",
+      "DELETE FROM `event_v2` WHERE projectId = 6 AND (createdAt, id) IN ((toDateTime64('2026-11-20 14:00:00.000', 3, 'UTC'), 'evt-other'))",
       `DELETE FROM \`event\` WHERE (projectId = 5 AND userId IN (10) AND createdAt < ${before}) OR (projectId = 6 AND userId IN (20, 21))`,
+      `DELETE FROM \`event_v2\` WHERE (projectId = 5 AND userId IN (10) AND createdAt < ${before}) OR (projectId = 6 AND userId IN (20, 21))`,
       `DELETE FROM \`session_v3\` WHERE (projectId = 5 AND userId IN (10) AND startedAt < ${before}) OR (projectId = 6 AND userId IN (20, 21))`,
       `DELETE FROM \`device_v2\` WHERE (projectId = 5 AND userId IN (10) AND createdAt < ${before}) OR (projectId = 6 AND userId IN (20, 21))`,
       `DELETE FROM \`user\` WHERE (projectId = 5 AND id IN (10) AND createdAt < ${before}) OR (projectId = 6 AND id IN (20, 21))`,
@@ -86,7 +141,7 @@ describe('clickhouseDeletion', () => {
   });
 
   it('puts at most 500 user ids in one statement', async () => {
-    mockQueries([[]]);
+    mockQueries([[]], SCHEMA, [[], [], []]);
     const ids = (from: number, count: number) => Array.from({ length: count }, (_, i) => String(from + i));
 
     await clickhouseDeletion.deleteUsers(

@@ -1,5 +1,6 @@
 import type { ClickHouseClient } from '@clickhouse/client-web';
 import { ClickHouseLogLevel, createClient } from '@clickhouse/client-web';
+import { EVENT_TABLE_NAME, waitForMutations } from 'clickhouse';
 import { dbProject } from 'database';
 import { referrers } from '../consts/referrers';
 import { logger } from '../utils/logger';
@@ -14,29 +15,6 @@ const MAX_PARALLEL_UPDATES = 50;
 // Helper function to chunk array into smaller arrays
 function chunkArray<T>(array: T[], size: number): T[][] {
   return Array.from({ length: Math.ceil(array.length / size) }, (_, i) => array.slice(i * size, i * size + size));
-}
-
-async function waitForMutations(client: ClickHouseClient, tableName: string) {
-  while (true) {
-    const result = await client.query({
-      query: `
-        SELECT count() as count 
-        FROM system.mutations 
-        WHERE table = '${tableName}' 
-        AND is_done = 0
-      `,
-      format: 'JSONEachRow',
-    });
-
-    const [{ count }] = (await result.json()) as [{ count: number }];
-
-    if (count < 1000) {
-      return;
-    }
-
-    logger.info(`Waiting for ${count} mutations to complete on ${tableName}...`);
-    await new Promise((resolve) => setTimeout(resolve, MUTATION_CHECK_INTERVAL));
-  }
 }
 
 async function processBatch(
@@ -118,7 +96,12 @@ async function processBatch(
     );
 
     // Wait for mutations to complete before processing next batch
-    await waitForMutations(client, tableName);
+    await waitForMutations([tableName], {
+      client,
+      maxPending: 999,
+      pollIntervalMs: MUTATION_CHECK_INTERVAL,
+      onPending: (pending) => logger.info(`Waiting for ${pending.length} mutations to complete on ${tableName}...`),
+    });
   }
 
   return rows.length;
@@ -139,7 +122,7 @@ async function updateTable(
       query: `
         SELECT id, projectId, referrer, referrerUrl
         FROM ${tableName}
-        WHERE referrer <> '' ${tableName !== 'event' ? 'AND deleted = 0' : ''}
+        WHERE referrer <> '' ${tableName !== EVENT_TABLE_NAME ? 'AND deleted = 0' : ''}
         ORDER BY ${tableName === 'session_v3' ? 'startedAt' : 'createdAt'} ASC
         LIMIT ${BATCH_SIZE}
         OFFSET ${offset}
@@ -186,7 +169,7 @@ async function updateReferrers() {
     const projectMap = new Map(projects.map((project) => [project.id, project]));
 
     // Process tables sequentially to avoid overwhelming the server
-    await updateTable(client, 'event', projectMap);
+    await updateTable(client, EVENT_TABLE_NAME, projectMap);
     // Updates every stored revision. Sessions active during the run are also held in Redis, and their
     // next flush writes their previous referrer again; run it when little traffic is ongoing.
     await updateTable(client, 'session_v3', projectMap);

@@ -187,6 +187,20 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
       'hop-1',
       'hop-2',
     ]);
+    expect(await clickhouseEvent.getSessionSummariesByUserId(projectId, alice, ['S1', 'S0'])).toEqual([
+      {
+        sessionId: 'S0',
+        pageviews: 1,
+        events: 1,
+        clientName: 'Chrome',
+        osName: 'macOS',
+        deviceType: 'desktop',
+      },
+    ]);
+    expect(await clickhouseEvent.getLatestEventsByUserId({ projectId, userId: alice, sessionId: 'S1' })).toEqual([]);
+    expect(
+      (await clickhouseEvent.getLatestEventsByUserId({ projectId, userId: alice, sessionId: 'S0' })).map((e) => e.id),
+    ).toEqual(['hop-2', 'hop-1']);
 
     // Late retry of initial insert at revision 1 must not resurrect anon or S1.
     await clickhouseEvent.insert([e1, e2]);

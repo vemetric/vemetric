@@ -98,7 +98,9 @@ export const EventCard = ({ event, lastPageViewDate, isCurrentPageView = false }
                 }
               >
                 {isPageViewDurationPending ? (
-                  <Spinner size="xs" borderWidth="1.5px" opacity={0.5} flexShrink={0} />
+                  <Span display="inline-flex" alignItems="center" flexShrink={0}>
+                    <Spinner size="xs" borderWidth="1.5px" opacity={0.5} />
+                  </Span>
                 ) : (
                   <Text textStyle="sm" opacity={0.4} fontWeight="semibold" flexShrink={0}>
                     {pageViewDuration}

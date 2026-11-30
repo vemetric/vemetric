@@ -11,9 +11,15 @@ import { EVENT_FINAL_TABLE_NAME, EVENT_TABLE_NAME, GLOBE_H3_RESOLUTION } from '.
 import type { DeviceData } from './device';
 import { EXAMPLE_DEVICE_DATA } from './device';
 import type { FilterOptions, ReferrerData, UrlData } from './session';
-import { EXAMPLE_URL_DATA, getEffectiveLastSeenExpression, getOnlineSessionsByUserQuery, sessionRows } from './session';
+import {
+  clickhouseSession,
+  EXAMPLE_URL_DATA,
+  getEffectiveLastSeenExpression,
+  getOnlineSessionsByUserQuery,
+  sessionRows,
+} from './session';
 import { USER_FIRST_VISIT_FIELDS, type ClickhouseUserFirstVisit } from './user';
-import { formatDateExpression } from '../utils/date';
+import { clickhouseDateToISO, formatDateExpression } from '../utils/date';
 import { getEventFilterQueries } from '../utils/filters';
 import { buildStringFilterQuery } from '../utils/filters/base-filters';
 import { buildBrowserFilterQueries } from '../utils/filters/browser-filter';
@@ -452,9 +458,60 @@ export const clickhouseEvent = {
     const result = (await resultSet.json()) as Array<any>;
     return result.map((row) => mapRowToEvent(row));
   },
+  getSessionSummariesByUserId: async (
+    projectId: bigint,
+    userId: bigint,
+    sessionIds: string[],
+  ): Promise<
+    Array<{
+      sessionId: string;
+      pageviews: number;
+      events: number;
+      clientName: string;
+      osName: string;
+      deviceType: string;
+    }>
+  > => {
+    if (sessionIds.length === 0) return [];
+    const sessionFilter = `AND sessionId IN (${sessionIds.map((id) => escape(id)).join(',')})`;
+    const resultSet = await clickhouseClient.query({
+      query: `
+        SELECT
+          e.sessionId as sessionId,
+          countIf(e.isPageView = 1) as pageviews,
+          countIf(e.isPageView <> 1) as events,
+          argMaxIf(e.clientName, e.createdAt, e.clientName <> '' AND lowerUTF8(e.clientName) <> 'unknown') as clientName,
+          argMaxIf(e.osName, e.createdAt, e.osName <> '' AND lowerUTF8(e.osName) <> 'unknown') as osName,
+          argMaxIf(e.deviceType, e.createdAt, e.deviceType <> '' AND lowerUTF8(e.deviceType) <> 'unknown') as deviceType
+        FROM ${currentUserEventRows(projectId, userId, {
+          columns: 'userId, sessionId, createdAt, isPageView, clientName, osName, deviceType',
+          candidateFilter: sessionFilter,
+          outerFilter: sessionFilter,
+        })} AS e
+        GROUP BY e.sessionId`,
+      format: 'JSONEachRow',
+    });
+    const rows = (await resultSet.json()) as Array<{
+      sessionId: string;
+      pageviews: number | string;
+      events: number | string;
+      clientName: string;
+      osName: string;
+      deviceType: string;
+    }>;
+    return rows.map((row) => ({
+      sessionId: row.sessionId,
+      pageviews: Number(row.pageviews ?? 0),
+      events: Number(row.events ?? 0),
+      clientName: row.clientName ?? '',
+      osName: row.osName ?? '',
+      deviceType: row.deviceType ?? '',
+    }));
+  },
   getLatestEventsByUserId: async (props: {
     projectId: bigint;
     userId: bigint;
+    sessionId?: string;
     limit?: number;
     offset?: number;
     cursor?: string;
@@ -463,7 +520,18 @@ export const clickhouseEvent = {
     date?: string; // YYYY-MM-DD format
     filterConfig?: IFilterConfig;
   }): Promise<Array<ClickhouseEvent>> => {
-    const { projectId, userId, limit = EVENT_LIMIT, offset, cursor, startDate, endDate, date, filterConfig } = props;
+    const {
+      projectId,
+      userId,
+      sessionId,
+      limit = EVENT_LIMIT,
+      offset,
+      cursor,
+      startDate,
+      endDate,
+      date,
+      filterConfig,
+    } = props;
 
     // Build filter queries using the existing filter system
     const { filterQueries } = filterConfig
@@ -471,6 +539,9 @@ export const clickhouseEvent = {
           filterConfig,
         })
       : { filterQueries: '' };
+
+    const sessionFilter = sessionId ? `AND sessionId = ${escape(sessionId)}` : '';
+    const outerFilter = [sessionFilter, filterQueries || ''].filter(Boolean).join(' ');
 
     const resultSet = await clickhouseClient.query({
       query: `
@@ -480,7 +551,8 @@ export const clickhouseEvent = {
           endDate,
           cursor,
           date,
-          outerFilter: filterQueries || '',
+          candidateFilter: sessionFilter,
+          outerFilter,
         })}
         ORDER BY createdAt DESC
         LIMIT ${escape(limit)}
@@ -560,7 +632,7 @@ export const clickhouseEvent = {
       format: 'JSONEachRow',
     });
     const result = (await resultSet.json()) as Array<any>;
-    return result.map((row) => {
+    const users = result.map((row) => {
       const data =
         typeof row.customData === 'string' && row.customData.length > 0
           ? (JSON.parse(row.customData) as Record<string, unknown>)
@@ -582,6 +654,28 @@ export const clickhouseEvent = {
         data,
       };
     });
+
+    // Hydrate lastSeenAt with finished-session endedAt for the returned page (without a full-period session FINAL join).
+    // Skip for lastSeenCursor pagination so the cursor timestamp always matches the SQL lastSeenExpr.
+    if (pagination.type === 'offset' && users.length > 0) {
+      const latestEndedAtByUserId = await clickhouseSession.findLatestEndedAtByUserIds(
+        projectId,
+        users.map((user) => user.id),
+        { startDate, endDate },
+      );
+      for (const user of users) {
+        const sessionEndedAt = latestEndedAtByUserId.get(user.id);
+        if (
+          sessionEndedAt &&
+          new Date(clickhouseDateToISO(sessionEndedAt)).getTime() >
+            new Date(clickhouseDateToISO(user.lastSeenAt)).getTime()
+        ) {
+          user.lastSeenAt = sessionEndedAt;
+        }
+      }
+    }
+
+    return users;
   }),
   getAllEventsCount: withSpan('getAllEventsCount', async (projectId: bigint) => {
     const resultSet = await clickhouseClient.query({

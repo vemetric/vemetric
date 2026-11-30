@@ -198,9 +198,11 @@ function candidateSessionIdsSubquery(projectId: bigint, userId: bigint, overlapF
 
 // Sessions active within [start, end]. Valid on raw revisions too: startedAt is immutable and
 // endedAt never decreases, so the current revision matches whenever an older one did.
-function sessionOverlapFilter(range?: { start: Date; end: Date }) {
+function sessionOverlapFilter(range?: { start?: Date; end?: Date }) {
   if (!range) return '';
-  return ` AND startedAt <= '${formatClickhouseDate(range.end)}' AND endedAt >= '${formatClickhouseDate(range.start)}'`;
+  const start = range.start ? ` AND endedAt >= '${formatClickhouseDate(range.start)}'` : '';
+  const end = range.end ? ` AND startedAt < '${formatClickhouseDate(range.end)}'` : '';
+  return start + end;
 }
 
 export function getOnlineSessionsByUserQuery(projectId: bigint) {
@@ -282,9 +284,33 @@ export const clickhouseSession = {
     userId: bigint,
     activeWithin?: { start: Date; end: Date },
   ): Promise<Array<ClickhouseSession>> => {
-    const overlap = sessionOverlapFilter(activeWithin);
+    const overlap = activeWithin
+      ? ` AND startedAt <= '${formatClickhouseDate(activeWithin.end)}' AND endedAt >= '${formatClickhouseDate(activeWithin.start)}'`
+      : '';
     const resultSet = await clickhouseClient.query({
       query: `SELECT ${SESSION_KEY_SELECTOR} FROM ${currentSessionRows(projectId, { ids: { subquery: candidateSessionIdsSubquery(projectId, userId, overlap) } })} WHERE userId=${escape(userId)}${overlap}`,
+      format: 'JSONEachRow',
+    });
+    const result = (await resultSet.json()) as Array<any>;
+    return result.map((row) => mapRowToSession(row));
+  },
+  getLatestSessionsByUserId: async (props: {
+    projectId: bigint;
+    userId: bigint;
+    limit?: number;
+    offset?: number;
+    startDate?: Date;
+    endDate?: Date;
+  }): Promise<Array<ClickhouseSession>> => {
+    const { projectId, userId, limit = 50, offset, startDate, endDate } = props;
+    const overlap = sessionOverlapFilter({ start: startDate, end: endDate });
+    const resultSet = await clickhouseClient.query({
+      query: `SELECT ${SESSION_KEY_SELECTOR}
+        FROM ${currentSessionRows(projectId, { ids: { subquery: candidateSessionIdsSubquery(projectId, userId, overlap) } })}
+        WHERE userId=${escape(userId)}${overlap}
+        ORDER BY endedAt DESC, startedAt DESC, id ASC
+        LIMIT ${escape(limit)}
+        ${offset !== undefined ? `OFFSET ${escape(offset)}` : ''}`,
       format: 'JSONEachRow',
     });
     const result = (await resultSet.json()) as Array<any>;
@@ -300,6 +326,41 @@ export const clickhouseSession = {
       return null;
     }
     return mapRowToSession(result[0]);
+  },
+  findLatestEndedAtByUserIds: async (
+    projectId: bigint,
+    userIds: bigint[],
+    options: { startDate?: Date; endDate?: Date } = {},
+  ): Promise<Map<bigint, string>> => {
+    const uniqueUserIds = Array.from(new Set(userIds));
+    if (uniqueUserIds.length === 0) return new Map();
+
+    const { startDate, endDate } = options;
+    const userIdList = uniqueUserIds.map((id) => escape(id)).join(',');
+    const overlap = sessionOverlapFilter({ start: startDate, end: endDate });
+    const candidateIds = `SELECT DISTINCT id FROM ${TABLE_NAME}
+      WHERE projectId = ${escape(projectId)} AND userId IN (${userIdList})${overlap}`;
+    const startDateClause = startDate ? ` AND endedAt >= '${formatClickhouseDate(startDate)}'` : '';
+    const endDateClause = endDate ? ` AND endedAt < '${formatClickhouseDate(endDate)}'` : '';
+
+    const resultSet = await clickhouseClient.query({
+      query: `
+        SELECT userId, max(endedAt) as lastSessionEndedAt
+        FROM (
+          SELECT userId, endedAt, deleted
+          FROM ${TABLE_NAME}
+          WHERE projectId = ${escape(projectId)}
+            AND id IN (${candidateIds})
+          ORDER BY revision DESC
+          LIMIT 1 BY id
+        )
+        WHERE deleted = 0
+          AND userId IN (${userIdList})${startDateClause}${endDateClause}
+        GROUP BY userId`,
+      format: 'JSONEachRow',
+    });
+    const rows = (await resultSet.json()) as Array<{ userId: string; lastSessionEndedAt: string }>;
+    return new Map(rows.map((row) => [BigInt(row.userId), row.lastSessionEndedAt]));
   },
   getVisitDurationTimeSeries: withSpan(
     'getVisitDurationTimeSeries',

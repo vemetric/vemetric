@@ -8,13 +8,18 @@ import { apiEventFilterSchema, apiFilterSchema } from '../api/schemas/api-filter
 import { eventPropertiesRequestSchema } from '../api/schemas/event-properties';
 import { filterValuesRequestSchema } from '../api/schemas/filter-values';
 import { funnelIdSchema, funnelResultsRequestSchema } from '../api/schemas/funnels';
-import { userEventsRequestSchema, userSingleQuerySchema, usersListRequestSchema } from '../api/schemas/users';
+import {
+  userEventsRequestSchema,
+  userSessionsRequestSchema,
+  userSingleQuerySchema,
+  usersListRequestSchema,
+} from '../api/schemas/users';
 import { queryAnalytics } from '../api/services/analytics';
 import { listEventProperties } from '../api/services/event-properties';
 import { getFilterValues } from '../api/services/filter-values';
 import { getFunnelResults, listFunnels } from '../api/services/funnels';
 import { getProject, listProjects } from '../api/services/project';
-import { getUser, getUserEvents, listUsers } from '../api/services/users';
+import { getUser, getUserEvents, getUserSessions, listUsers } from '../api/services/users';
 import { formatApiDay } from '../api/utils/date';
 import { FREE_PLAN_RETENTION_DAYS } from '../utils/retention';
 
@@ -251,7 +256,7 @@ export function registerTools(server: McpServer, caller: McpCaller) {
     {
       title: 'List users',
       description:
-        'List the tracked users (identified and anonymous) that were active in the period, most recently seen first by default. Find users by name or identifier with search, filter them, e.g. users from a country who visited a page, and sort them, e.g. by when they last fired a custom event.',
+        'List tracked users (identified and anonymous) active in the period, most recently seen first, with online status (isOnline). Search by name or identifier, filter (e.g. country, page), or sort (e.g. by last custom event).',
       inputSchema: usersListRequestSchema.safeExtend({
         projectId,
         dateRange,
@@ -280,7 +285,7 @@ export function registerTools(server: McpServer, caller: McpCaller) {
     {
       title: 'Get user',
       description:
-        "Get one user by Vemetric's user id or by the identifier the website or app sent for them (usually its own user id): location, when they were first and last seen, their first visit (first-touch source, null if anonymous) and their custom data.",
+        "Get one user by Vemetric's user id or the app's identifier for them: location, online status (isOnline), first/last seen, first visit (first-touch source, null if anonymous) and custom data.",
       inputSchema: userSingleQuerySchema.safeExtend({ projectId, ...userReference }),
       annotations,
     },
@@ -292,16 +297,45 @@ export function registerTools(server: McpServer, caller: McpCaller) {
   );
 
   server.registerTool(
+    'get_user_sessions',
+    {
+      title: 'Get user sessions',
+      description:
+        "List one user's sessions, newest first: start/end times, duration, online status (isOnline), pageview/event counts, browser/OS/device, location, referrer, entry page and UTMs. Identify the user by id or identifier; pass a session id to get_user_events to inspect its events.",
+      inputSchema: userSessionsRequestSchema
+        .safeExtend({
+          projectId,
+          ...userReference,
+          dateRange,
+          limit: limit(20, 'sessions'),
+          offset,
+        })
+        .superRefine((data, ctx) => {
+          if ((data.id === undefined) === (data.identifier === undefined)) {
+            ctx.addIssue({ code: 'custom', path: ['id'], message: 'Provide exactly one of id or identifier' });
+          }
+        }),
+      annotations,
+    },
+    (input) =>
+      runProjectTool({ tool: 'get_user_sessions', caller, input }, async (ctx) => {
+        const { period, pagination, sessions } = await getUserSessions(ctx, input, input);
+        return { period, pagination: withHasMore(pagination), sessions };
+      }),
+  );
+
+  server.registerTool(
     'get_user_events',
     {
       title: 'Get user events',
       description:
-        "List the events of one user (pageviews and custom events), newest first, e.g. to see what someone did. Identify the user by Vemetric's user id or by the website's identifier for them.",
+        "List one user's events (pageviews and custom events), newest first, e.g. to see what someone did. Identify the user by id or identifier; optionally filter to one session with sessionId (from get_user_sessions).",
       inputSchema: userEventsRequestSchema
         .safeExtend({
           projectId,
           ...userReference,
           dateRange,
+          sessionId: userEventsRequestSchema.shape.sessionId.describe('Filter to events of one session id.'),
           filters: createCompactFilters(
             apiEventFilterSchema,
             'Optional filters of type event, page, browser, device or os, in the same format as in query_analytics: page and event filters have one {"operator","value"} object per field (page: origin, path, hash; event: name), browser, device and os filters have "operator" and "value" directly. E.g. {"type":"event","name":{"operator":"eq","value":"signup"}}, {"type":"device","operator":"oneOf","value":["mobile"]}.',

@@ -73,6 +73,24 @@ async function postUserEvents(
   });
 }
 
+async function postUserSessions(
+  query: Record<string, string>,
+  body: unknown,
+  headers: {
+    Authorization: string;
+    'Content-Type': 'application/json';
+  },
+) {
+  const app = createPublicApi();
+  const search = new URLSearchParams(query);
+
+  return app.request(`/v1/users/sessions?${search.toString()}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  });
+}
+
 /** The first visits stored on the seeded user rows (see analytics.integration.seeding.ts). */
 const firstVisit = (
   firstSeenAt: string,
@@ -191,7 +209,8 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
           displayName: 'Charlie',
           country: 'DE',
           city: 'Berlin',
-          lastSeenAt: '2026-01-19T11:20:00Z',
+          lastSeenAt: '2026-01-19T11:25:00Z',
+          isOnline: false,
           lastEventFiredAt: null,
           avatarUrl: null,
           data: {},
@@ -204,7 +223,8 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
           displayName: 'Bravo',
           country: 'US',
           city: 'San Francisco',
-          lastSeenAt: '2026-01-19T09:15:00Z',
+          lastSeenAt: '2026-01-19T09:20:00Z',
+          isOnline: false,
           lastEventFiredAt: null,
           avatarUrl: null,
           data: { plan: 'starter' },
@@ -217,7 +237,8 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
           displayName: 'Echo',
           country: 'US',
           city: null,
-          lastSeenAt: '2026-01-18T10:06:00Z',
+          lastSeenAt: '2026-01-18T10:15:00Z',
+          isOnline: false,
           lastEventFiredAt: null,
           avatarUrl: null,
           data: {},
@@ -230,11 +251,32 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
           displayName: 'Zulu',
           country: 'US',
           city: 'New York',
-          lastSeenAt: '2026-01-18T09:02:00Z',
+          lastSeenAt: '2026-01-18T09:05:00Z',
+          isOnline: false,
           lastEventFiredAt: null,
           avatarUrl: null,
           data: { plan: 'pro', company: 'Acme Inc' },
           anonymous: false,
+        },
+      ],
+    });
+  });
+
+  it('does not let session endedAt exceed an explicit endDate in lastSeenAt', async () => {
+    const response = await postUsersQuery(
+      {
+        dateRange: ['2026-01-19T11:00:00Z', '2026-01-19T11:22:00Z'],
+      },
+      isolated.authHeaders,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      users: [
+        {
+          id: '4',
+          lastSeenAt: '2026-01-19T11:20:00Z',
+          isOnline: false,
         },
       ],
     });
@@ -293,22 +335,22 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
     ).toEqual([
       {
         id: '3',
-        lastSeenAt: '2026-01-19T09:15:00Z',
+        lastSeenAt: '2026-01-19T09:20:00Z',
         lastEventFiredAt: '2026-01-19T09:15:00Z',
       },
       {
         id: '1',
-        lastSeenAt: '2026-01-18T09:02:00Z',
+        lastSeenAt: '2026-01-18T09:05:00Z',
         lastEventFiredAt: '2026-01-18T09:02:00Z',
       },
       {
         id: '2',
-        lastSeenAt: '2026-01-18T10:06:00Z',
+        lastSeenAt: '2026-01-18T10:15:00Z',
         lastEventFiredAt: null,
       },
       {
         id: '4',
-        lastSeenAt: '2026-01-19T11:20:00Z',
+        lastSeenAt: '2026-01-19T11:25:00Z',
         lastEventFiredAt: null,
       },
     ]);
@@ -488,7 +530,8 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
       displayName: null,
       country: 'DE',
       city: 'Berlin',
-      lastSeenAt: '2025-12-25T08:01:00Z',
+      lastSeenAt: '2025-12-25T08:03:00Z',
+      isOnline: false,
       lastEventFiredAt: null,
       avatarUrl: null,
       data: {},
@@ -535,7 +578,8 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
         displayName: 'Bravo',
         country: 'US',
         city: 'San Francisco',
-        lastSeenAt: '2026-01-19T09:15:00Z',
+        lastSeenAt: '2026-01-19T09:20:00Z',
+        isOnline: false,
         avatarUrl: null,
         data: { plan: 'starter' },
         anonymous: false,
@@ -555,7 +599,8 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
         displayName: 'Zulu',
         country: 'US',
         city: 'New York',
-        lastSeenAt: '2026-01-18T09:02:00Z',
+        lastSeenAt: '2026-01-18T09:05:00Z',
+        isOnline: false,
         avatarUrl: null,
         data: { plan: 'pro', company: 'Acme Inc' },
         anonymous: false,
@@ -587,7 +632,8 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
         displayName: null,
         country: 'DE',
         city: 'Berlin',
-        lastSeenAt: '2025-12-25T08:01:00Z',
+        lastSeenAt: '2025-12-25T08:03:00Z',
+        isOnline: false,
         avatarUrl: null,
         data: {},
         anonymous: true,
@@ -667,6 +713,150 @@ describe('POST /api/v1/users (integration, seeded fixtures)', () => {
           data: {},
         },
       ],
+    });
+  });
+
+  it('filters user events by sessionId', async () => {
+    const matching = await postUserEvents(
+      { id: '3' },
+      {
+        dateRange: ['2026-01-19T00:00:00Z', '2026-01-19T23:59:59Z'],
+        sessionId: `${isolated.projectId}_s3`,
+      },
+      isolated.authHeaders,
+    );
+
+    expect(matching.status).toBe(200);
+    await expect(matching.json()).resolves.toMatchObject({
+      pagination: { returned: 5 },
+    });
+
+    const nonMatching = await postUserEvents(
+      { id: '3' },
+      {
+        dateRange: ['2026-01-19T00:00:00Z', '2026-01-19T23:59:59Z'],
+        sessionId: 'non-existent-session',
+      },
+      isolated.authHeaders,
+    );
+
+    expect(nonMatching.status).toBe(200);
+    await expect(nonMatching.json()).resolves.toMatchObject({
+      pagination: { returned: 0 },
+      events: [],
+    });
+  });
+
+  it('returns sessions with metadata and event counts for a user by id', async () => {
+    const response = await postUserSessions(
+      { id: '3' },
+      {
+        dateRange: ['2026-01-19T00:00:00Z', '2026-01-19T23:59:59Z'],
+      },
+      isolated.authHeaders,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      period: {
+        from: '2026-01-19T00:00:00Z',
+        to: '2026-01-19T23:59:59Z',
+      },
+      pagination: {
+        limit: 100,
+        offset: 0,
+        returned: 1,
+      },
+      sessions: [
+        {
+          id: `${isolated.projectId}_s3`,
+          startedAt: '2026-01-19T09:00:00Z',
+          endedAt: '2026-01-19T09:20:00Z',
+          duration: 120,
+          isOnline: false,
+          pageviews: 3,
+          events: 2,
+          browser: 'Safari',
+          os: 'macOS',
+          deviceType: 'desktop',
+          country: 'US',
+          city: 'San Francisco',
+          referrer: 'Newsletter',
+          referrerUrl: 'https://newsletter.example.com',
+          referrerType: 'email',
+          origin: 'https://example.com',
+          path: '/',
+          utmSource: 'newsletter',
+          utmMedium: 'email',
+          utmCampaign: 'jan_push',
+          utmContent: 'button',
+          utmTerm: 'metrics',
+        },
+      ],
+    });
+  });
+
+  it('returns sessions for a user by identifier and for anonymous users by id', async () => {
+    const byIdentifier = await postUserSessions(
+      { identifier: 'user-1' },
+      {
+        dateRange: ['2026-01-18T00:00:00Z', '2026-01-18T23:59:59Z'],
+      },
+      isolated.authHeaders,
+    );
+
+    expect(byIdentifier.status).toBe(200);
+    await expect(byIdentifier.json()).resolves.toMatchObject({
+      pagination: { returned: 1 },
+      sessions: [
+        {
+          id: `${isolated.projectId}_s1`,
+          duration: 60,
+          pageviews: 1,
+          events: 1,
+          browser: 'Chrome',
+          os: 'macOS',
+          deviceType: 'desktop',
+        },
+      ],
+    });
+
+    const anonymous = await postUserSessions({ id: '5' }, { dateRange: '30days' }, isolated.authHeaders);
+
+    expect(anonymous.status).toBe(200);
+    await expect(anonymous.json()).resolves.toMatchObject({
+      pagination: { returned: 1 },
+      sessions: [
+        {
+          id: `${isolated.projectId}_s5`,
+          startedAt: '2025-12-25T08:00:00Z',
+          endedAt: '2025-12-25T08:03:00Z',
+          duration: 45,
+          pageviews: 1,
+          events: 0,
+          country: 'DE',
+          city: 'Berlin',
+          referrer: null,
+          referrerUrl: null,
+          referrerType: 'none',
+        },
+      ],
+    });
+  });
+
+  it('returns 404 when retrieving sessions for unknown identifier', async () => {
+    const response = await postUserSessions(
+      { identifier: 'does-not-exist@example.com' },
+      { dateRange: '30days' },
+      isolated.authHeaders,
+    );
+
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toEqual({
+      error: {
+        code: 'USER_NOT_FOUND',
+        message: 'User not found',
+      },
     });
   });
 

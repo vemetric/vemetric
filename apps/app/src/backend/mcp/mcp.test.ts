@@ -16,6 +16,12 @@ const {
   getFilterableDataMock,
   getEventPropertiesMock,
   queryUsersMock,
+  getLatestEventsByUserIdMock,
+  getSessionSummariesByUserIdMock,
+  findUserByIdMock,
+  findUserByIdentifierMock,
+  findLatestSessionByUserIdMock,
+  getLatestSessionsByUserIdMock,
   findAccessTokenMock,
   findConnectionMock,
   getUserOrganizationsWithProjectsMock,
@@ -29,6 +35,12 @@ const {
   getFilterableDataMock: vi.fn(),
   getEventPropertiesMock: vi.fn(),
   queryUsersMock: vi.fn(),
+  getLatestEventsByUserIdMock: vi.fn(),
+  getSessionSummariesByUserIdMock: vi.fn(),
+  findUserByIdMock: vi.fn(),
+  findUserByIdentifierMock: vi.fn(),
+  findLatestSessionByUserIdMock: vi.fn(),
+  getLatestSessionsByUserIdMock: vi.fn(),
   findAccessTokenMock: vi.fn(),
   findConnectionMock: vi.fn(),
   getUserOrganizationsWithProjectsMock: vi.fn(),
@@ -64,6 +76,16 @@ vi.mock('clickhouse', async (importOriginal) => ({
     getFilterableData: getFilterableDataMock,
     getEventProperties: getEventPropertiesMock,
     queryUsers: queryUsersMock,
+    getLatestEventsByUserId: getLatestEventsByUserIdMock,
+    getSessionSummariesByUserId: getSessionSummariesByUserIdMock,
+  },
+  clickhouseUser: {
+    findById: findUserByIdMock,
+    findByIdentifier: findUserByIdentifierMock,
+  },
+  clickhouseSession: {
+    findLatestByUserId: findLatestSessionByUserIdMock,
+    getLatestSessionsByUserId: getLatestSessionsByUserIdMock,
   },
 }));
 
@@ -219,6 +241,7 @@ describe('MCP server', () => {
         'list_event_properties',
         'list_users',
         'get_user',
+        'get_user_sessions',
         'get_user_events',
         'list_funnels',
         'get_funnel_results',
@@ -333,14 +356,15 @@ describe('MCP server', () => {
       expect(textOf(result)).toContain('groupBy can include max one item');
     });
 
-    it('finds users by name or identifier', async () => {
+    it('finds users by name or identifier and includes online status', async () => {
       (queryUsersMock as Mock).mockResolvedValue([
         {
           id: BigInt(7),
           identifier: 'u-7',
           displayName: 'octocat',
           countryCode: 'DE',
-          lastSeenAt: '2026-02-09 10:00:00',
+          lastSeenAt: '2026-02-09 10:05:00',
+          isOnline: true,
         },
       ]);
       const client = await connect();
@@ -352,7 +376,265 @@ describe('MCP server', () => {
 
       expect(result.isError).toBeFalsy();
       expect(queryUsersMock).toHaveBeenCalledWith(expect.objectContaining({ projectId: BigInt(100), search: 'Octo' }));
-      expect(result.structuredContent).toMatchObject({ users: [{ id: '7', displayName: 'octocat' }] });
+      expect(result.structuredContent).toMatchObject({
+        users: [{ id: '7', displayName: 'octocat', lastSeenAt: '2026-02-09T10:05:00Z', isOnline: true }],
+      });
+    });
+
+    it('returns online status and session-aware lastSeenAt in get_user', async () => {
+      const now = new Date();
+      const eventAt = new Date(now.getTime() - 120_000).toISOString().replace('T', ' ').replace('Z', '');
+      const sessionEndedAt = new Date(now.getTime() - 15_000).toISOString().replace('T', ' ').replace('Z', '');
+      const expectedLastSeenAt = new Date(now.getTime() - 15_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+      (findUserByIdentifierMock as Mock).mockResolvedValue({
+        id: BigInt(7),
+        identifier: 'u-7',
+        displayName: 'octocat',
+        countryCode: 'DE',
+        city: 'Berlin',
+        firstSeenAt: '2026-02-01 08:00:00',
+        origin: 'https://shop.example.com',
+        pathname: '/pricing',
+        referrer: 'Google',
+        referrerUrl: 'https://google.com',
+        referrerType: 'search',
+        utmSource: '',
+        utmMedium: '',
+        utmCampaign: '',
+        utmContent: '',
+        utmTerm: '',
+        avatarUrl: 'https://cdn.example.com/a.png',
+        customData: { plan: 'pro' },
+      });
+      (getLatestEventsByUserIdMock as Mock).mockResolvedValue([
+        {
+          id: 'evt-1',
+          sessionId: 'sess-1',
+          createdAt: eventAt,
+          countryCode: 'DE',
+          city: 'Berlin',
+        },
+      ]);
+      (findLatestSessionByUserIdMock as Mock).mockResolvedValue({
+        id: 'sess-1',
+        startedAt: eventAt,
+        endedAt: sessionEndedAt,
+        duration: 105,
+        countryCode: 'DE',
+        city: 'Berlin',
+      });
+      const client = await connect();
+
+      const result = await client.callTool({
+        name: 'get_user',
+        arguments: { projectId: shop.id, identifier: 'u-7' },
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(result.structuredContent).toEqual({
+        user: {
+          id: '7',
+          identifier: 'u-7',
+          displayName: 'octocat',
+          country: 'DE',
+          city: 'Berlin',
+          lastSeenAt: expectedLastSeenAt,
+          isOnline: true,
+          firstSeenAt: '2026-02-01T08:00:00Z',
+          firstVisit: {
+            referrer: 'Google',
+            referrerUrl: 'https://google.com',
+            referrerType: 'search',
+            origin: 'https://shop.example.com',
+            path: '/pricing',
+            utmSource: null,
+            utmMedium: null,
+            utmCampaign: null,
+            utmContent: null,
+            utmTerm: null,
+          },
+          data: { plan: 'pro' },
+          anonymous: false,
+        },
+      });
+    });
+
+    it('returns user sessions with metadata and event counts in get_user_sessions', async () => {
+      const now = new Date();
+      const activeStart = new Date(now.getTime() - 180_000).toISOString().replace('T', ' ').replace('Z', '');
+      const activeEnd = new Date(now.getTime() - 10_000).toISOString().replace('T', ' ').replace('Z', '');
+      const expectedActiveStart = new Date(now.getTime() - 180_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+      const expectedActiveEnd = new Date(now.getTime() - 10_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+      (findUserByIdentifierMock as Mock).mockResolvedValue({ id: BigInt(7), identifier: 'u-7' });
+      (getLatestSessionsByUserIdMock as Mock).mockResolvedValue([
+        {
+          id: 'sess-live',
+          startedAt: activeStart,
+          endedAt: activeEnd,
+          duration: 170,
+          countryCode: 'DE',
+          city: 'Berlin',
+          referrer: 'Google',
+          referrerUrl: 'https://google.com',
+          referrerType: 'search',
+          origin: 'https://shop.example.com',
+          pathname: '/pricing',
+          utmSource: 'google',
+          utmMedium: 'cpc',
+          utmCampaign: 'spring',
+          utmContent: '',
+          utmTerm: '',
+        },
+        {
+          id: 'sess-old',
+          startedAt: '2026-02-08 10:00:00',
+          endedAt: '2026-02-08 10:02:00',
+          duration: 120,
+          countryCode: '\0\0',
+          city: '',
+          referrer: '',
+          referrerUrl: '',
+          referrerType: 'none',
+          origin: '',
+          pathname: '',
+          utmSource: '',
+          utmMedium: '',
+          utmCampaign: '',
+          utmContent: '',
+          utmTerm: '',
+        },
+      ]);
+      (getSessionSummariesByUserIdMock as Mock).mockResolvedValue([
+        {
+          sessionId: 'sess-live',
+          pageviews: 3,
+          events: 1,
+          clientName: 'Chrome',
+          osName: 'macOS',
+          deviceType: 'desktop',
+        },
+        {
+          sessionId: 'sess-old',
+          pageviews: 1,
+          events: 0,
+          clientName: 'Unknown',
+          osName: '',
+          deviceType: 'unknown',
+        },
+      ]);
+      const client = await connect();
+
+      const result = await client.callTool({
+        name: 'get_user_sessions',
+        arguments: { projectId: shop.id, identifier: 'u-7', dateRange: '7days', limit: 10 },
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(getLatestSessionsByUserIdMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: BigInt(100),
+          userId: BigInt(7),
+          limit: 10,
+          offset: 0,
+        }),
+      );
+      expect(getSessionSummariesByUserIdMock).toHaveBeenCalledWith(BigInt(100), BigInt(7), ['sess-live', 'sess-old']);
+      expect(result.structuredContent).toMatchObject({
+        pagination: { limit: 10, offset: 0, returned: 2, hasMore: false },
+        sessions: [
+          {
+            id: 'sess-live',
+            startedAt: expectedActiveStart,
+            endedAt: expectedActiveEnd,
+            duration: 170,
+            isOnline: true,
+            pageviews: 3,
+            events: 1,
+            browser: 'Chrome',
+            os: 'macOS',
+            deviceType: 'desktop',
+            country: 'DE',
+            city: 'Berlin',
+            referrer: 'Google',
+            referrerUrl: 'https://google.com',
+            referrerType: 'search',
+            origin: 'https://shop.example.com',
+            path: '/pricing',
+            utmSource: 'google',
+            utmMedium: 'cpc',
+            utmCampaign: 'spring',
+            utmContent: null,
+            utmTerm: null,
+          },
+          {
+            id: 'sess-old',
+            duration: 120,
+            isOnline: false,
+            pageviews: 1,
+            events: 0,
+            browser: null,
+            os: null,
+            deviceType: null,
+            country: null,
+            city: null,
+            referrer: null,
+            referrerUrl: null,
+            referrerType: 'none',
+            origin: null,
+            path: null,
+          },
+        ],
+      });
+
+      (getSessionSummariesByUserIdMock as Mock).mockClear();
+      (getLatestSessionsByUserIdMock as Mock).mockResolvedValue([]);
+      const emptyResult = await client.callTool({
+        name: 'get_user_sessions',
+        arguments: { projectId: shop.id, identifier: 'u-7', dateRange: '7days' },
+      });
+
+      expect(emptyResult.isError).toBeFalsy();
+      expect(getSessionSummariesByUserIdMock).not.toHaveBeenCalled();
+      expect(emptyResult.structuredContent).toMatchObject({ sessions: [] });
+    });
+
+    it('forwards sessionId filter in get_user_events without embedding sessions', async () => {
+      (findUserByIdentifierMock as Mock).mockResolvedValue({ id: BigInt(7), identifier: 'u-7' });
+      (getLatestEventsByUserIdMock as Mock).mockResolvedValue([
+        {
+          id: 'evt-1',
+          sessionId: 'sess-live',
+          name: 'signup',
+          isPageView: false,
+          createdAt: '2026-02-09 10:00:00',
+          origin: 'https://shop.example.com',
+          pathname: '/signup',
+          urlHash: '',
+          customData: { plan: 'pro' },
+        },
+      ]);
+      const client = await connect();
+
+      const result = await client.callTool({
+        name: 'get_user_events',
+        arguments: { projectId: shop.id, identifier: 'u-7', dateRange: '7days', sessionId: '  sess-live ' },
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(getLatestEventsByUserIdMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: BigInt(100),
+          userId: BigInt(7),
+          sessionId: 'sess-live',
+        }),
+      );
+      expect(result.structuredContent).toMatchObject({
+        pagination: { limit: 50, offset: 0, returned: 1, hasMore: false },
+        events: [{ sessionId: 'sess-live', name: 'signup', isPageView: false, path: '/signup', data: { plan: 'pro' } }],
+      });
+      expect(result.structuredContent).not.toHaveProperty('sessions');
     });
 
     it('validates filters of tools that only reference the filter format of query_analytics', async () => {
@@ -374,9 +656,10 @@ describe('MCP server', () => {
 
       // Only query_analytics carries the full filter schema (~5 KB), see createCompactFilters. The other tools describe
       // the filter shapes in text (~1 KB more), because clients like Claude.ai load tool definitions on demand. Raised
-      // from 27,500 for the firstVisit:* grouping tokens, which appear in both the groupBy and the orderBy enum, and from
-      // 28,000 for the explicit destructiveHint on every tool, which ChatGPT's app directory requires.
-      expect(JSON.stringify(tools).length).toBeLessThan(28_500);
+      // from 27,500 for the firstVisit:* grouping tokens, which appear in both the groupBy and the orderBy enum, from
+      // 28,000 for the explicit destructiveHint on every tool, which ChatGPT's app directory requires, and from 28,500
+      // for the dedicated get_user_sessions tool.
+      expect(JSON.stringify(tools).length).toBeLessThan(31_000);
       const listUsers = tools.find((tool) => tool.name === 'list_users');
       expect(listUsers?.inputSchema.properties?.filters).toMatchObject({
         items: { type: 'object', properties: { type: { type: 'string' } } },

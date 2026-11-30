@@ -8,7 +8,7 @@ import { createVemetricMcpServer } from './server';
 import { authenticateApiKey } from '../api/middleware/auth';
 import { logger } from '../api/utils/api-logger';
 import { ApiError } from '../api/utils/errors';
-import { MCP_SCOPE } from '../utils/oauth-consts';
+import { MCP_SCOPES } from '../utils/oauth-consts';
 
 /** Where MCP clients find the authorization server (RFC 9728), path-inserted like `/.well-known/…/mcp`. */
 export function getProtectedResourceMetadataUrl(): string {
@@ -22,11 +22,10 @@ function quote(value: string): string {
 
 /**
  * The scopes clients should request. With `offline_access` they get a refresh token: without it the access token
- * expires after an hour and the user has to connect again. Generic MCP clients request exactly the scopes of this
- * challenge (Claude adds `offline_access` itself), and the protected resource metadata can't list it, because it's an
- * authorization server scope (Better Auth's MCP plugin filters it out there).
+ * expires after an hour and the user has to connect again. Matches `scopes_supported` in the Protected Resource
+ * Metadata (see `oauth-discovery.ts`), so clients don't see different scopes depending on how they discovered them.
  */
-const CHALLENGE_SCOPE = `${MCP_SCOPE} offline_access`;
+const CHALLENGE_SCOPE = MCP_SCOPES.join(' ');
 
 /**
  * A `401`/`403` with an RFC 6750 challenge that points clients to the OAuth discovery. Requests without credentials

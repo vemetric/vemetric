@@ -12,7 +12,7 @@ import { customSession, emailOTP, lastLoginMethod } from 'better-auth/plugins';
 import { dbOrganization, prismaClient } from 'database';
 import { logger } from './backend-logger';
 import { sendEmailVerificationLink, sendPasswordResetLink } from './email';
-import { MCP_SCOPE, OAUTH_ACCESS_TOKEN_PREFIX, OAUTH_CONSENT_PAGE, OAUTH_REFRESH_TOKEN_PREFIX } from './oauth-consts';
+import { MCP_SCOPES, OAUTH_ACCESS_TOKEN_PREFIX, OAUTH_CONSENT_PAGE, OAUTH_REFRESH_TOKEN_PREFIX } from './oauth-consts';
 import { emailVerificationRateLimiter } from './rate-limit';
 import { vemetric } from './vemetric-client';
 
@@ -117,10 +117,10 @@ const options = {
         {
           identifier: getMcpUrl(),
           name: 'Vemetric MCP server',
-          allowedScopes: [MCP_SCOPE, 'offline_access'],
+          allowedScopes: [...MCP_SCOPES],
         },
       ],
-      scopes: [MCP_SCOPE, 'offline_access'],
+      scopes: [...MCP_SCOPES],
       // Users authorize clients; there are no machine-to-machine clients (`client_credentials`).
       grantTypes: ['authorization_code', 'refresh_token'],
       loginPage: '/login',
@@ -149,6 +149,11 @@ const options = {
   ],
   advanced: {
     cookiePrefix: 'auth',
+    ipAddress: {
+      // Behind Cloudflare + Coolify/Traefik, `x-forwarded-for` contains multiple hops which Better Auth rejects without
+      // `trustedProxies`, causing all requests to fall back to a single shared rate-limit bucket.
+      ipAddressHeaders: ['cf-connecting-ip', 'x-real-ip', 'x-forwarded-for'],
+    },
     crossSubDomainCookies: {
       enabled: true,
       domain: getBaseDomain().split(':')[0], // remove port if present

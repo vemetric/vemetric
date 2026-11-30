@@ -84,9 +84,10 @@ export type ClickhouseEvent = DeviceData &
     customData: Record<string, any>;
 
     importSource?: string;
+    revision?: bigint;
   };
 
-export const EXAMPLE_EVENT: Required<ClickhouseEvent> = {
+export const EXAMPLE_EVENT: Required<Omit<ClickhouseEvent, 'revision'>> = {
   ...EXAMPLE_DEVICE_DATA,
   ...EXAMPLE_URL_DATA,
   projectId: BigInt(1),
@@ -113,15 +114,11 @@ export const EXAMPLE_EVENT: Required<ClickhouseEvent> = {
   importSource: '',
 };
 
-const EVENT_KEYS = Object.keys(EXAMPLE_EVENT) as Array<keyof ClickhouseEvent>;
+const EVENT_KEYS = Object.keys(EXAMPLE_EVENT) as Array<keyof typeof EXAMPLE_EVENT>;
 const EVENT_KEY_SELECTOR = EVENT_KEYS.join(', ');
 // Stored as JSON strings. Listed explicitly: nullable columns like latitude also have an object-typed example value.
-const JSON_KEYS: Array<keyof ClickhouseEvent> = ['queryParams', 'requestHeaders', 'customData'];
+const JSON_KEYS: Array<keyof typeof EXAMPLE_EVENT> = ['queryParams', 'requestHeaders', 'customData'];
 const BIGINT_KEYS = EVENT_KEYS.filter((key) => typeof EXAMPLE_EVENT[key] === 'bigint');
-
-// Track the stored ReplacingMergeTree revision for events read from ClickHouse without exposing
-// an extra enumerable field on ClickhouseEvent, so moveEvents writes `previousRevision + 1`.
-const eventRevisions = new WeakMap<ClickhouseEvent, bigint>();
 
 const mapRowToEvent = (row: Record<string, any>): ClickhouseEvent => {
   const event: ClickhouseEvent = JSON.parse(jsonStringify(EXAMPLE_EVENT));
@@ -136,7 +133,7 @@ const mapRowToEvent = (row: Record<string, any>): ClickhouseEvent => {
     }
   });
   if (row.revision !== undefined && row.revision !== null) {
-    eventRevisions.set(event, BigInt(row.revision));
+    event.revision = BigInt(row.revision);
   }
 
   return event;
@@ -170,7 +167,7 @@ interface CurrentUserEventRowsOptions {
  * `user_id_idx`: the skip index runs before `FINAL` and could skip a part holding a newer revision
  * already moved to another user, resurrecting the stale row.
  */
-export function currentUserEventRows(
+function currentUserEventRows(
   projectId: bigint,
   userTarget: bigint | ReadonlyArray<bigint>,
   options: CurrentUserEventRowsOptions = {},
@@ -1155,7 +1152,7 @@ export const clickhouseEvent = {
         table: TABLE_NAME,
         values: moves.slice(offset, offset + BATCH_SIZE).map(({ from, to }) => ({
           ...to,
-          revision: String((eventRevisions.get(from) ?? BigInt(1)) + BigInt(1)),
+          revision: String((from.revision ?? BigInt(1)) + BigInt(1)),
         })),
       });
     }

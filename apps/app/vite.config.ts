@@ -12,6 +12,9 @@ export default defineConfig(({ command, mode }) => {
   Object.assign(process.env, env);
   return {
     envDir: '../../',
+    resolve: {
+      dedupe: ['react', 'react-dom'],
+    },
     define: {
       'import.meta.env.VEMETRIC_TOKEN': JSON.stringify(env.VEMETRIC_TOKEN),
     },

@@ -37,9 +37,12 @@ vi.mock('../../src/email-sequences/user-sequences', () => ({
 }));
 vi.mock('../../src/utils/telemetry', () => ({ queueTelemetry: undefined }));
 
-const foreignKeyError = Object.assign(new Error('Foreign key constraint violated: email_drip_sequence_projectId_fkey'), {
-  code: 'P2003',
-});
+const foreignKeyError = Object.assign(
+  new Error('Foreign key constraint violated: email_drip_sequence_projectId_fkey'),
+  {
+    code: 'P2003',
+  },
+);
 
 describe('email drip worker', () => {
   beforeEach(async () => {
@@ -74,7 +77,9 @@ describe('email drip worker', () => {
 
   it('reports the original error without marking a sequence whose project is gone', async () => {
     // the project still exists when the sequence starts, but is deleted before the row is created
-    vi.mocked(prismaClient.project.findUnique).mockResolvedValueOnce({ id: '1' } as never).mockResolvedValue(null);
+    vi.mocked(prismaClient.project.findUnique)
+      .mockResolvedValueOnce({ id: '1' } as never)
+      .mockResolvedValue(null);
     vi.mocked(prismaClient.emailDripSequence.create).mockRejectedValue(foreignKeyError);
 
     await expect(captured.run!({ data: { projectId: '1', sequenceType: 'NO_EVENTS', stepNumber: 0 } })).rejects.toBe(

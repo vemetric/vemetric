@@ -31,19 +31,21 @@ class CustomLogger implements Logger {
 
 /**
  * Under load, Bun 1.4 occasionally sends a request on a pooled keep-alive socket that ClickHouse
- * already closed. The request never reaches ClickHouse and fails with ECONNRESET, so it is retried
- * once (a failed job would be retried with the same request anyway). Request bodies are always
- * strings (the web client rejects streams) and can be sent again.
+ * already closed (oven-sh/bun#45138). The request never reaches ClickHouse and fails with
+ * ECONNRESET, so it is retried once on a fresh connection (`keepalive: false`) to avoid picking
+ * another stale socket from the pool (a failed job would be retried with the same request anyway).
+ * Request bodies are always strings (the web client rejects streams) and can be sent again.
  */
 export const fetchWithStaleSocketRetry = Object.assign(async (...[input, init]: Parameters<typeof fetch>) => {
   try {
     return await fetch(input, init);
   } catch (err) {
-    if ((err as { code?: string } | null)?.code !== 'ECONNRESET' || init?.signal?.aborted) {
+    const aborted = init?.signal?.aborted || (input instanceof Request && input.signal?.aborted);
+    if ((err as { code?: string } | null)?.code !== 'ECONNRESET' || aborted) {
       throw err;
     }
     logger.warn({ err }, 'ClickHouse request hit a closed keep-alive socket, retrying');
-    return await fetch(input, init);
+    return await fetch(input, { ...init, keepalive: false });
   }
 }, fetch);
 

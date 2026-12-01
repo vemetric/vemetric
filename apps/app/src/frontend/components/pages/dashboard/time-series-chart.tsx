@@ -282,6 +282,8 @@ export const TimeSeriesChart = (props: Props) => {
       css={{
         // Chakra's CSS reset overrides the font size TanStack Charts sets on SVG text
         '& .ts-chart text': { fontSize: 'xs' },
+        // Suppress the browser focus outline on click/drag; keyboard focus still shows the crosshair and tooltip
+        '& .ts-chart': { outline: 'none', userSelect: 'none' },
         '--ts-chart-tooltip-background': 'transparent',
         '--ts-chart-tooltip-border': 'none',
         '--ts-chart-tooltip-border-radius': '0',

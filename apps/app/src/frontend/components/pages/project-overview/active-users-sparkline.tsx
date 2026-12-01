@@ -56,6 +56,7 @@ export const ActiveUsersSparkline = ({ data }: { data: ActiveUserTimeSeries }) =
     <Box
       h="100%"
       css={{
+        '& .ts-chart': { outline: 'none', userSelect: 'none' },
         // Undocumented class name, check on upgrades
         '& .ts-chart__marks': {
           animation: 'chart-reveal 1.5s ease both',

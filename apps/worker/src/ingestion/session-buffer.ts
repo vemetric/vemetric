@@ -12,11 +12,12 @@ export async function bufferSessionUpdate(
   at: string,
   session?: ClickhouseSession,
   explicitDuration?: number,
-) {
+): Promise<'deleted' | undefined> {
   const key = sessionKey(projectId, id);
   for (let attempt = 0; attempt < 100; attempt++) {
     const { raw, state } = await sessionStore.load(key);
-    if (state.deleted) return;
+    // A deleted session stays deleted; the caller may continue the session it was merged into.
+    if (state.deleted) return 'deleted';
     const incoming = session ? storedSession(session) : undefined;
     if (incoming) incoming.id = id;
     // Tracking updates preserve ownership already assigned to this session.
@@ -33,14 +34,15 @@ export async function bufferSessionUpdate(
 
 // The common path needs no ClickHouse/user lookup or repeated UA/referrer parsing.
 // Returns 'uninitialized' when no session exists yet and 'predates' for an event earlier than the
-// session start; both take the full path, which can correct the entry metadata.
+// session start; both take the full path, which can correct the entry metadata. 'deleted' means
+// the session was merged away.
 export async function bufferExistingSessionActivity(
   projectId: bigint,
   id: string,
   at: string,
   geoData?: GeoData,
   { knownNew = false } = {},
-): Promise<'buffered' | 'uninitialized' | 'predates'> {
+): Promise<'buffered' | 'uninitialized' | 'predates' | 'deleted'> {
   at = formatClickhouseDate(new Date(clickhouseDateToISO(at)));
   const key = sessionKey(projectId, id);
   // State for a session first seen at `at` is written later and then kept for at least the
@@ -49,7 +51,7 @@ export async function bufferExistingSessionActivity(
   knownNew &&= Date.now() - Date.parse(clickhouseDateToISO(at)) < (cleanTtl * 1000) / 2;
   for (let attempt = 0; attempt < 100; attempt++) {
     const { raw, state } = await sessionStore.load(key, { knownNew });
-    if (state.deleted) return 'buffered';
+    if (state.deleted) return 'deleted';
     if (!state.session) return 'uninitialized';
     if (at < state.session.startedAt) return 'predates';
     const incoming = geoData ? { ...state.session, ...geoData } : undefined;
@@ -140,8 +142,9 @@ export async function reassignBufferedSession(
   throw new Error('Session merge contention; retry job');
 }
 
-export async function deleteBufferedSession(projectId: bigint, id: string) {
-  const key = sessionKey(projectId, id);
+export const deleteBufferedSession = (projectId: bigint, id: string) => deleteSessionKey(sessionKey(projectId, id));
+
+async function deleteSessionKey(key: string) {
   for (let attempt = 0; attempt < 100; attempt++) {
     const { raw, state } = await sessionStore.load(key);
     if (!state.latestAt) state.latestAt = new Date().toISOString().replace('T', ' ').replace('Z', '');
@@ -149,4 +152,23 @@ export async function deleteBufferedSession(projectId: bigint, id: string) {
     if (await sessionStore.commitIfUnchanged([{ key, raw, state: { ...state, deleted: true } }])) return;
   }
   throw new Error('Session deletion contention; retry');
+}
+
+/** Returns the keys to flush. */
+export async function deleteBufferedUserSessions(projectId: bigint, userId: bigint, extraIds: string[] = []) {
+  const keys = Array.from(
+    new Set([
+      ...(await stateRedis().smembers(sessionUserKey(projectId, userId))),
+      ...extraIds.map((id) => sessionKey(projectId, id)),
+    ]),
+  );
+  const deleted: string[] = [];
+  for (const key of keys) {
+    const { state } = await sessionStore.load(key);
+    // A session merged into another user belongs to them now.
+    if (state.deleted || state.session?.userId !== String(userId)) continue;
+    await deleteSessionKey(key);
+    deleted.push(key);
+  }
+  return deleted;
 }

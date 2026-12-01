@@ -1,4 +1,6 @@
 export * from './client';
+export * from './event-backfill';
+export * from './models/deletion';
 export * from './models/device';
 export * from './models/event';
 export * from './models/globe';
@@ -7,4 +9,5 @@ export * from './models/user';
 export * from './utils/date';
 export * from './utils/filters';
 export * from './utils/id';
+export * from './utils/mutations';
 export * from './utils/query-group';

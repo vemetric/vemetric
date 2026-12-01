@@ -5,6 +5,7 @@ import {
   clickhouseEvent,
   clickhouseSession,
   clickhouseUser,
+  EVENT_TABLE_NAME,
   type ClickhouseEvent,
   type ClickhouseSession,
   type ClickhouseUser,
@@ -215,7 +216,7 @@ async function truncateAnalyticsFixtureData(projectId: string): Promise<void> {
   }
 
   await clickhouseClient.command({
-    query: 'ALTER TABLE event DELETE WHERE projectId = {projectId:UInt64} SETTINGS mutations_sync = 2',
+    query: `ALTER TABLE ${EVENT_TABLE_NAME} DELETE WHERE projectId = {projectId:UInt64} SETTINGS mutations_sync = 2`,
     query_params: { projectId },
   });
 
@@ -369,7 +370,7 @@ export async function seedAnalyticsFixtureData(context: IsolatedAnalyticsSeedCon
       city: 'Berlin',
       referrer: '',
       referrerUrl: '',
-      referrerType: 'direct',
+      referrerType: 'none',
       utmSource: '',
       utmMedium: '',
       utmCampaign: '',
@@ -559,7 +560,7 @@ export async function seedAnalyticsFixtureData(context: IsolatedAnalyticsSeedCon
       city: 'Berlin',
       referrer: '',
       referrerUrl: '',
-      referrerType: 'direct',
+      referrerType: 'none',
       utmSource: '',
       utmMedium: '',
       utmCampaign: '',

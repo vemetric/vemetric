@@ -32,107 +32,46 @@ export const apiDateRangeSchema = z
     example: ['2026-01-01T12:00:00Z', '2026-01-31T12:00:00Z'],
   });
 
-export const authorizationHeaderSchema = z
-  .object({
-    authorization: z.string().openapi({
-      description: 'Bearer token for a project API key. This endpoint returns data for that project only.',
-      example: 'Bearer vem_abcdefghijklmnopqrstuvwxyz123456',
-    }),
-  })
-  .openapi({
-    description: 'Authorization headers for public API requests.',
-  });
+const nullableStringField = (description: string, example: string) =>
+  z.string().nullable().openapi({ description, example });
 
-const getJsonErrorResponseContent = <T extends z.ZodLiteral<string>>(codeType: T) => ({
-  'application/json': {
-    schema: z
-      .object({
-        error: z
-          .object({
-            code: codeType.openapi({
-              description: 'Machine-readable error code.',
-            }),
-            message: z.string().openapi({
-              description: 'Human-readable error message.',
-            }),
-          })
-          .openapi({
-            description: 'Error details.',
-          }),
-      })
-      .openapi({
-        description: 'Error response payload.',
-      }),
-  },
-});
+export const apiLocationFields = {
+  country: nullableStringField('ISO-3166 alpha-2 country code, or `null` when unknown.', 'US'),
+  city: nullableStringField('City name, or `null` when unknown.', 'San Francisco'),
+};
 
-const jsonValidationErrorResponseContent = {
-  'application/json': {
-    schema: z
-      .object({
-        error: z
-          .object({
-            code: z.literal('VALIDATION_ERROR').openapi({
-              description: 'Machine-readable validation error code.',
-            }),
-            message: z.string().openapi({
-              description: 'Human-readable validation summary.',
-            }),
-            details: z
-              .array(
-                z.object({
-                  field: z.string().openapi({
-                    description: 'Path to the invalid request field.',
-                    example: 'groupBy.0',
-                  }),
-                  message: z.string().openapi({
-                    description: 'Validation error message for the field.',
-                  }),
-                }),
-              )
-              .openapi({
-                description: 'Per-field validation issues.',
-              }),
-          })
-          .openapi({
-            description: 'Validation error details.',
-          }),
-      })
-      .openapi({
-        description: 'Validation error response payload.',
-      }),
-  },
-} as const;
+export const apiVisitAttributionFields = {
+  referrer: nullableStringField('Referrer name, or `null` without one.', 'Google'),
+  referrerUrl: nullableStringField('Referrer URL, or `null` without one.', 'https://www.google.com/'),
+  referrerType: nullableStringField(
+    'Referrer category/type, with the same values as the `referrerType` filter.',
+    'search',
+  ),
+  origin: nullableStringField('Entry page URL origin, or `null` when unavailable.', 'https://example.com'),
+  path: nullableStringField('Entry page URL path, or `null` when unavailable.', '/pricing'),
+  utmSource: nullableStringField('UTM source.', 'newsletter'),
+  utmMedium: nullableStringField('UTM medium.', 'email'),
+  utmCampaign: nullableStringField('UTM campaign.', 'spring_launch'),
+  utmContent: nullableStringField('UTM content.', 'hero_cta'),
+  utmTerm: nullableStringField('UTM term.', 'web analytics'),
+};
 
-export const commonOpenApiErrorResponses = {
-  400: {
-    description: 'Bad request - invalid request payload or parameters',
-    content: jsonValidationErrorResponseContent,
-  },
-  401: {
-    description: 'Unauthorized - invalid or revoked API key',
-    content: getJsonErrorResponseContent(z.literal('UNAUTHORIZED')),
-  },
-  429: {
-    description: 'Rate limit exceeded',
-    content: getJsonErrorResponseContent(z.literal('RATE_LIMIT_EXCEEDED')),
-  },
-  500: {
-    description: 'Unexpected internal error',
-    content: getJsonErrorResponseContent(z.literal('INTERNAL_SERVER_ERROR')),
-  },
-} as const;
+/**
+ * Checks that a custom `dateRange` doesn't end before it starts. Called from the `superRefine` of each request schema,
+ * which only runs once all fields are valid, so it never reports invalid dates twice.
+ */
+export function checkDateRangeOrder(dateRange: z.output<typeof apiDateRangeSchema>, ctx: z.RefinementCtx) {
+  if (Array.isArray(dateRange)) {
+    const [rawStart, rawEnd] = dateRange;
+    const start = new Date(rawStart);
+    const end = new Date(rawEnd);
 
-export const planLimitExceededOpenApiResponse = {
-  description: 'Requested date range is not allowed for the current plan',
-  content: {
-    'application/json': {
-      schema: z.object({
-        error: z.object({
-          code: z.literal('PLAN_LIMIT_EXCEEDED'),
-          message: z.string(),
-        }),
-      }),
-    },
-  },
-} as const;
+    if (start.getTime() > end.getTime()) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['dateRange'],
+        message: 'Start date must be before or equal to end date',
+      });
+    }
+  }
+}

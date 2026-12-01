@@ -12,6 +12,7 @@ import { buildPageFilterQuery } from './page-filter';
 import { buildReferrerFilterQuery, buildReferrerTypeFilterQuery, buildReferrerUrlFilterQuery } from './referrer-filter';
 import { buildUserFilterQuery } from './user-filter';
 import { buildUtmTagsFilterQuery } from './utm-tags-filter';
+import { EVENT_TABLE_NAME } from '../../consts';
 import { sessionRows } from '../../models/session';
 
 export const getUserFilterQueries = (props: {
@@ -41,7 +42,7 @@ export const getUserFilterQueries = (props: {
 
         userIdQueries.push(`
             (SELECT DISTINCT userId
-              FROM event
+              FROM ${EVENT_TABLE_NAME}
               WHERE projectId=${escape(projectId)}
                 AND isPageView=1
                 AND ${filterQuery}
@@ -59,7 +60,7 @@ export const getUserFilterQueries = (props: {
 
         userIdQueries.push(`
           (SELECT DISTINCT userId
-            FROM event
+            FROM ${EVENT_TABLE_NAME}
             WHERE projectId=${escape(projectId)}
               AND isPageView <> 1
               AND ${filterQuery}
@@ -77,7 +78,7 @@ export const getUserFilterQueries = (props: {
 
         userIdQueries.push(`
           (SELECT DISTINCT userId
-            FROM event
+            FROM ${EVENT_TABLE_NAME}
             WHERE projectId=${escape(projectId)}
               AND ${filterQuery}
               ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
@@ -108,7 +109,7 @@ export const getUserFilterQueries = (props: {
 
         userIdQueries.push(`
           (SELECT DISTINCT userId
-            FROM event
+            FROM ${EVENT_TABLE_NAME}
             WHERE projectId=${escape(projectId)}
               AND ${filterQuery}
               ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
@@ -125,7 +126,7 @@ export const getUserFilterQueries = (props: {
 
         userIdQueries.push(`
           (SELECT DISTINCT userId
-            FROM event
+            FROM ${EVENT_TABLE_NAME}
             WHERE projectId=${escape(projectId)}
               AND ${filterQuery}
               ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
@@ -142,7 +143,7 @@ export const getUserFilterQueries = (props: {
 
         userIdQueries.push(`
           (SELECT DISTINCT userId
-            FROM event
+            FROM ${EVENT_TABLE_NAME}
             WHERE projectId=${escape(projectId)}
               AND ${filterQuery}
               ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
@@ -224,7 +225,7 @@ export const getUserFilterQueries = (props: {
 
         userIdQueries.push(`
           (SELECT DISTINCT userId
-            FROM event
+            FROM ${EVENT_TABLE_NAME}
             WHERE projectId=${escape(projectId)}
               AND ${filterQuery}
               ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}

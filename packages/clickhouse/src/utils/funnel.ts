@@ -1,6 +1,7 @@
 import { formatClickhouseDate } from '@vemetric/common/date';
 import type { FunnelStep } from '@vemetric/common/funnel';
 import { escape } from 'sqlstring';
+import { EVENT_FINAL_TABLE_NAME } from '../consts';
 import { buildEventFilterQuery } from './filters/event-filter';
 import { buildPageFilterQuery } from './filters/page-filter';
 
@@ -39,6 +40,7 @@ export const buildWindowFunnelSubquery = (
   endDate?: Date,
   windowHours: number = 168,
   filterQueries?: string,
+  fromClause: string = EVENT_FINAL_TABLE_NAME,
 ): string => {
   return `
     SELECT 
@@ -47,7 +49,7 @@ export const buildWindowFunnelSubquery = (
         toDateTime(createdAt),
         ${stepConditions.map((condition) => `(${condition})`).join(',')}
       ) as maxStage
-    FROM event
+    FROM ${fromClause}
     WHERE projectId = ${escape(projectId)}
       ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
       ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}

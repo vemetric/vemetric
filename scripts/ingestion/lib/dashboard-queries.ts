@@ -11,13 +11,28 @@ export async function loadModels(checkout: string, database: string): Promise<Mo
   return await import(join(checkout, 'packages/clickhouse/src/index.ts'));
 }
 
-/** Dashboard and user-profile queries that read sessions or devices, callable on any version. */
+/** Dashboard and user-profile queries, callable on any version. */
 function dashboardQueries(m: Models, projectId: bigint, userId: bigint): Record<string, Query> {
   const referrerFilter = {
     filters: [{ type: 'referrer', referrerFilter: { operator: 'is', value: 'Google' } }],
     operator: 'and',
   };
+  const funnelSteps = [
+    { id: '1', filter: { type: 'page', pathFilter: { operator: 'is', value: '/p/0' } } },
+    { id: '2', filter: { type: 'event', nameFilter: { operator: 'is', value: 'signup' } } },
+  ];
   return {
+    pageViewTimeSeries: (r, timeSpan) =>
+      m.clickhouseEvent.getPageViewTimeSeries(projectId, { ...r, timeSpan, filterQueries: '' }),
+    activeUsers: (r) => m.clickhouseEvent.getActiveUsers(projectId, { ...r, filterQueries: '' }),
+    mostVisitedPages: (r, timeSpan) =>
+      m.clickhouseEvent.getMostVisitedPages(projectId, { ...r, timeSpan, filterQueries: '' }),
+    customEvents: (r, timeSpan) => m.clickhouseEvent.getEvents(projectId, { ...r, timeSpan, filterQueries: '' }),
+    bounceRateTimeSeries: (r, timeSpan) =>
+      m.clickhouseEvent.getBounceRateTimeSeries(projectId, { ...r, timeSpan, filterQueries: '' }),
+    funnelResults: (r) => m.clickhouseEvent.getFunnelResults(projectId, funnelSteps, r.startDate, r.endDate),
+    globeBuckets: (r) => m.clickhouseGlobe.queryGlobeBuckets({ projectId, ...r }),
+    latestEventsByProjectId: (r) => m.clickhouseEvent.getLatestEventsByProjectId({ projectId, ...r }),
     visitDurationTimeSeries: (r, timeSpan) =>
       m.clickhouseSession.getVisitDurationTimeSeries(projectId, { ...r, timeSpan, filterQueries: '' }),
     countries: (r) => m.clickhouseSession.getCountryCodes(projectId, { ...r, filterQueries: '' }),
@@ -30,6 +45,8 @@ function dashboardQueries(m: Models, projectId: bigint, userId: bigint): Record<
       const { filterQueries } = m.getUserFilterQueries({ filterConfig: referrerFilter, projectId, ...r });
       return m.clickhouseEvent.queryUsers({ projectId, filterQueries, ...r });
     },
+    userLatestEvents: () => m.clickhouseEvent.getLatestEventsByUserId({ projectId, userId }),
+    userFirstPageView: () => m.clickhouseEvent.getFirstPageViewByUserId(projectId, userId),
     userSessions: () => m.clickhouseSession.findByUserId(projectId, userId),
     userLatestSession: () => m.clickhouseSession.findLatestByUserId(projectId, userId),
     userWithDevice: () => m.clickhouseUser.findById(projectId, userId, true),

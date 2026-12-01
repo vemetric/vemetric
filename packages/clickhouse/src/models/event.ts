@@ -7,12 +7,19 @@ import type { IUserSortConfig } from '@vemetric/common/sort';
 import { escape } from 'sqlstring';
 import type { z } from 'zod';
 import { clickhouseClient, clickhouseInsert, ingestionInsertSettings } from '../client';
-import { GLOBE_H3_RESOLUTION, ONLINE_USERS_INTERVAL_QUERY } from '../consts';
+import { EVENT_FINAL_TABLE_NAME, EVENT_TABLE_NAME, GLOBE_H3_RESOLUTION } from '../consts';
 import type { DeviceData } from './device';
 import { EXAMPLE_DEVICE_DATA } from './device';
 import type { FilterOptions, ReferrerData, UrlData } from './session';
-import { EXAMPLE_URL_DATA, sessionRows } from './session';
-import { formatDateExpression } from '../utils/date';
+import {
+  clickhouseSession,
+  EXAMPLE_URL_DATA,
+  getEffectiveLastSeenExpression,
+  getOnlineSessionsByUserQuery,
+  sessionRows,
+} from './session';
+import { USER_FIRST_VISIT_FIELDS, type ClickhouseUserFirstVisit } from './user';
+import { clickhouseDateToISO, formatDateExpression } from '../utils/date';
 import { getEventFilterQueries } from '../utils/filters';
 import { buildStringFilterQuery } from '../utils/filters/base-filters';
 import { buildBrowserFilterQueries } from '../utils/filters/browser-filter';
@@ -22,13 +29,34 @@ import { buildOsFilterQueries } from '../utils/filters/os-filter';
 import { buildPageFilterQueries } from '../utils/filters/page-filter';
 import { buildUserFilterQueries } from '../utils/filters/user-filter';
 import { buildFunnelStepConditions, buildWindowFunnelSubquery } from '../utils/funnel';
-import { getMetricsGroupExpression, type MetricsQueryGrouping } from '../utils/query-group';
+import { getMetricsGroupExpression, getMetricsGroupJoin, type MetricsQueryGrouping } from '../utils/query-group';
 import { buildUserSortQueries } from '../utils/sort/user-sort';
 import { withSpan } from '../utils/with-span';
 
+const FIRST_VISIT_USER_COLUMNS = USER_FIRST_VISIT_FIELDS.map(
+  (field) => `argMax(${field}, updatedAt) as firstVisit_${field}`,
+).join(', ');
+const FIRST_VISIT_SELECT = [
+  'usr.hasUserRow as hasUserRow',
+  ...USER_FIRST_VISIT_FIELDS.map((field) => `usr.firstVisit_${field} as firstVisit_${field}`),
+].join(', ');
+
+function mapFirstVisitRow(row: Record<string, unknown>): ClickhouseUserFirstVisit {
+  return Object.fromEntries(
+    USER_FIRST_VISIT_FIELDS.map((field) => [field, String(row[`firstVisit_${field}`] ?? '')]),
+  ) as ClickhouseUserFirstVisit;
+}
+
 const BOUNCE_RATE_CALCULATION_QUERY = 'round(countIf(pageViews = 1) / count() * 100, 2)';
 
-const TABLE_NAME = 'event';
+export { EVENT_FINAL_TABLE_NAME, EVENT_TABLE_NAME };
+// Raw event_v2 (no FINAL), mirroring sessionRows() in session.ts: used for high-frequency
+// aggregate charts, breakdowns, and existence checks where avoiding FINAL cuts peak RAM 5-13x
+// and latency 2-3x. Unmerged moved/retried rows are rare and collapse on background merges.
+const TABLE_NAME = EVENT_TABLE_NAME;
+// Deduplicated event_v2 (with FINAL): used where row/user identity or exact counts matter
+// (user list, live event feed, billing usage, funnels, globe).
+const FINAL_TABLE_NAME = EVENT_FINAL_TABLE_NAME;
 
 export type ClickhouseEvent = DeviceData &
   GeoData &
@@ -58,6 +86,10 @@ export type ClickhouseEvent = DeviceData &
     importSource?: string;
   };
 
+export type EventRevisionRow = ClickhouseEvent & {
+  revision: bigint;
+};
+
 export const EXAMPLE_EVENT: Required<ClickhouseEvent> = {
   ...EXAMPLE_DEVICE_DATA,
   ...EXAMPLE_URL_DATA,
@@ -85,16 +117,16 @@ export const EXAMPLE_EVENT: Required<ClickhouseEvent> = {
   importSource: '',
 };
 
-const transformKeySelector = (key: keyof ClickhouseEvent) => (key === 'id' ? key : `any(${key})`);
 const EVENT_KEYS = Object.keys(EXAMPLE_EVENT) as Array<keyof ClickhouseEvent>;
-const EVENT_KEY_SELECTOR = EVENT_KEYS.map(transformKeySelector).join(',');
-const JSON_KEYS = EVENT_KEYS.filter((key) => typeof EXAMPLE_EVENT[key] === 'object');
+const EVENT_KEY_SELECTOR = EVENT_KEYS.join(', ');
+// Stored as JSON strings. Listed explicitly: nullable columns like latitude also have an object-typed example value.
+const JSON_KEYS: Array<keyof ClickhouseEvent> = ['queryParams', 'requestHeaders', 'customData'];
 const BIGINT_KEYS = EVENT_KEYS.filter((key) => typeof EXAMPLE_EVENT[key] === 'bigint');
 
-const mapRowToEvent = (row: any): ClickhouseEvent => {
+const mapRowToEvent = (row: Record<string, any>): ClickhouseEvent => {
   const event: ClickhouseEvent = JSON.parse(jsonStringify(EXAMPLE_EVENT));
   EVENT_KEYS.forEach((key) => {
-    const keyValue = row[transformKeySelector(key)];
+    const keyValue = row[key];
     if (JSON_KEYS.includes(key)) {
       (event as any)[key] = keyValue ? JSON.parse(keyValue) : undefined;
     } else if (BIGINT_KEYS.includes(key)) {
@@ -106,6 +138,94 @@ const mapRowToEvent = (row: any): ClickhouseEvent => {
 
   return event;
 };
+
+const mapRowToEventRevision = (row: Record<string, any>): EventRevisionRow => ({
+  ...mapRowToEvent(row),
+  revision: BigInt(row.revision),
+});
+
+interface CurrentUserEventRowsOptions {
+  columns?: string;
+  startDate?: Date;
+  endDate?: Date;
+  cursor?: string;
+  date?: string;
+  /** Extra predicate on immutable columns (pushed into both candidate scan and PK lookup). */
+  immutableFilter?: string;
+  /** Extra predicate ONLY on the candidate scan (e.g. sessionId IN (...)) so moved-away revisions are still seen. */
+  candidateFilter?: string;
+  /** Extra predicate applied AFTER resolving the latest revision per (createdAt, id). */
+  outerFilter?: string;
+  includeRevision?: boolean;
+}
+
+/**
+ * Resolves the latest revision of every event currently owned by `userId` (or any of `userIds`).
+ *
+ * Uses a two-step lookup:
+ * 1. Candidate scan on `(projectId, userId)` via the `user_id_idx` bloom filter to collect every
+ *    immutable `(createdAt, id)` key the user ever owned.
+ * 2. Primary-key lookup on `(projectId, createdAt, id)` across all parts to pick the highest
+ *    `revision`, then filters to events still owned by the user.
+ *
+ * Filtering directly with `FROM event_v2 FINAL WHERE userId = ...` would be unsafe with
+ * `user_id_idx`: the skip index runs before `FINAL` and could skip a part holding a newer revision
+ * already moved to another user, resurrecting the stale row.
+ */
+function currentUserEventRows(
+  projectId: bigint,
+  userTarget: bigint | ReadonlyArray<bigint>,
+  options: CurrentUserEventRowsOptions = {},
+): string {
+  const {
+    columns = EVENT_KEY_SELECTOR,
+    startDate,
+    endDate,
+    cursor,
+    date,
+    immutableFilter = '',
+    candidateFilter = '',
+    outerFilter = '',
+    includeRevision = false,
+  } = options;
+
+  const userPredicate = Array.isArray(userTarget)
+    ? `userId IN (${userTarget.map((id) => escape(id)).join(',')})`
+    : `userId = ${escape(userTarget)}`;
+
+  const timeFilters = [
+    startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : '',
+    endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : '',
+    cursor ? `AND createdAt < ${escape(cursor)}` : '',
+    date ? `AND toDate(createdAt) = ${escape(date)}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const selectColumns = includeRevision ? `${columns}, revision` : columns;
+
+  return `(SELECT ${selectColumns}
+    FROM (
+      SELECT ${selectColumns}
+      FROM ${TABLE_NAME}
+      WHERE projectId = ${escape(projectId)}
+        ${timeFilters}
+        ${immutableFilter}
+        AND (createdAt, id) IN (
+          SELECT createdAt, id
+          FROM ${TABLE_NAME}
+          WHERE projectId = ${escape(projectId)}
+            AND ${userPredicate}
+            ${timeFilters}
+            ${immutableFilter}
+            ${candidateFilter}
+        )
+      ORDER BY revision DESC
+      LIMIT 1 BY createdAt, id
+    )
+    WHERE ${userPredicate}
+      ${outerFilter})`;
+}
 
 const EVENT_LIMIT = 50;
 const USER_LIMIT = 50;
@@ -156,16 +276,20 @@ function getApiEventMetricExpression(metric: 'users' | 'pageviews' | 'events'): 
 export const clickhouseEvent = {
   getFilterableData: withSpan('getFilterableData', async (projectId: bigint, startDate: Date, endDate?: Date) => {
     const formattedStartDate = formatClickhouseDate(startDate);
+    const endDateClause = endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : '';
 
+    // Raw reads on event_v2 (no FINAL) are exact here: event_v2 has no tombstones and every column
+    // below (name, pathname, origin, clientName, deviceType, osName, isPageView, createdAt) is
+    // immutable across user-merge revisions, so extra revisions cannot change distinct values.
     const resultSet = await clickhouseClient.query({
       query: `
         SELECT 
           (
             SELECT groupArrayDistinct(name)
-            FROM event 
+            FROM ${TABLE_NAME}
             WHERE projectId = ${escape(projectId)} 
               AND createdAt >= '${formattedStartDate}'
-              ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
+              ${endDateClause}
               AND name <> ''
               AND isPageView <> 1
           ) as eventNames,
@@ -176,9 +300,10 @@ export const clickhouseEvent = {
               groupArrayDistinct(clientName) as clientNames,
               groupArrayDistinct(deviceType) as deviceTypes,
               groupArrayDistinct(osName) as osNames
-            FROM event 
+            FROM ${TABLE_NAME}
             WHERE projectId = ${escape(projectId)} 
               AND createdAt >= '${formattedStartDate}'
+              ${endDateClause}
               AND isPageView = 1
           ) as pages,
           (
@@ -249,9 +374,10 @@ export const clickhouseEvent = {
   }),
   getFirstPageViewByUserId: async (projectId: bigint, userId: bigint): Promise<ClickhouseEvent | null> => {
     const resultSet = await clickhouseClient.query({
-      query: `SELECT ${EVENT_KEY_SELECTOR} FROM ${TABLE_NAME} WHERE projectId=${escape(projectId)} AND userId=${escape(
-        userId,
-      )} AND isPageView = 1 GROUP BY id HAVING sum(sign) > 0 ORDER BY ${transformKeySelector('createdAt')} ASC LIMIT 1`,
+      query: `SELECT ${EVENT_KEY_SELECTOR}
+        FROM ${currentUserEventRows(projectId, userId, { immutableFilter: 'AND isPageView = 1' })}
+        ORDER BY createdAt ASC
+        LIMIT 1`,
       format: 'JSONEachRow',
     });
     const result = (await resultSet.json()) as Array<any>;
@@ -259,14 +385,14 @@ export const clickhouseEvent = {
       return null;
     }
 
-    const row = result[0];
-    return mapRowToEvent(row);
+    return mapRowToEvent(result[0]);
   },
   getLatestPageViewByUserId: async (projectId: bigint, userId: bigint): Promise<ClickhouseEvent | null> => {
     const resultSet = await clickhouseClient.query({
-      query: `SELECT ${EVENT_KEY_SELECTOR} FROM ${TABLE_NAME} WHERE projectId=${escape(projectId)} AND userId=${escape(
-        userId,
-      )} AND isPageView = 1 GROUP BY id HAVING sum(sign) > 0 ORDER BY ${transformKeySelector('createdAt')} DESC LIMIT 1`,
+      query: `SELECT ${EVENT_KEY_SELECTOR}
+        FROM ${currentUserEventRows(projectId, userId, { immutableFilter: 'AND isPageView = 1' })}
+        ORDER BY createdAt DESC
+        LIMIT 1`,
       format: 'JSONEachRow',
     });
     const result = (await resultSet.json()) as Array<any>;
@@ -274,41 +400,108 @@ export const clickhouseEvent = {
       return null;
     }
 
-    const row = result[0];
-    return mapRowToEvent(row);
+    return mapRowToEvent(result[0]);
   },
   getFirstEvent: async (projectId: bigint): Promise<Pick<ClickhouseEvent, 'createdAt'> | null> => {
+    // createdAt is immutable and event_v2 has no tombstones; ORDER BY (projectId, createdAt, id)
+    // lets this read a single granule without FINAL.
     const resultSet = await clickhouseClient.query({
-      query: `SELECT ${transformKeySelector('createdAt')} FROM ${TABLE_NAME} WHERE projectId=${escape(
-        projectId,
-      )} GROUP BY id HAVING sum(sign) > 0 ORDER BY ${transformKeySelector('createdAt')} ASC LIMIT 1`,
+      query: `SELECT createdAt FROM ${TABLE_NAME} WHERE projectId = ${escape(projectId)} ORDER BY createdAt ASC LIMIT 1`,
       format: 'JSONEachRow',
     });
-    const result = (await resultSet.json()) as Array<any>;
+    const result = (await resultSet.json()) as Array<{ createdAt: string }>;
     if (result.length === 0) {
       return null;
     }
 
-    const row = result[0];
     return {
-      createdAt: row[transformKeySelector('createdAt')],
+      createdAt: result[0].createdAt,
     };
   },
-  findByUserId: async (projectId: bigint, userId: bigint): Promise<Array<ClickhouseEvent>> => {
+  findByUserId: async (projectId: bigint, userId: bigint): Promise<Array<EventRevisionRow>> => {
     const resultSet = await clickhouseClient.query({
-      query: `SELECT ${EVENT_KEY_SELECTOR} FROM ${TABLE_NAME} WHERE projectId=${escape(projectId)} AND userId=${escape(
-        userId,
-      )} GROUP BY id HAVING sum(sign) > 0`,
+      query: `SELECT ${EVENT_KEY_SELECTOR}, revision
+        FROM ${currentUserEventRows(projectId, userId, { includeRevision: true })}`,
       format: 'JSONEachRow',
     });
     const result = (await resultSet.json()) as Array<any>;
-    return result.map((row) => {
-      return mapRowToEvent(row);
+    return result.map((row) => mapRowToEventRevision(row));
+  },
+  // Events of a user currently in the given sessions. Candidate keys are filtered by sessionId,
+  // then resolved across all revisions so events already moved to another session are excluded.
+  findByUserIdInSessions: async (
+    projectId: bigint,
+    userId: bigint,
+    sessionIds: string[],
+  ): Promise<Array<EventRevisionRow>> => {
+    if (!sessionIds.length) return [];
+    const sessionFilter = `AND sessionId IN (${sessionIds.map((id) => escape(id)).join(',')})`;
+    const resultSet = await clickhouseClient.query({
+      query: `SELECT ${EVENT_KEY_SELECTOR}, revision
+        FROM ${currentUserEventRows(projectId, userId, {
+          candidateFilter: sessionFilter,
+          outerFilter: sessionFilter,
+          includeRevision: true,
+        })}`,
+      format: 'JSONEachRow',
     });
+    const result = (await resultSet.json()) as Array<any>;
+    return result.map((row) => mapRowToEventRevision(row));
+  },
+  getSessionSummariesByUserId: async (
+    projectId: bigint,
+    userId: bigint,
+    sessionIds: string[],
+  ): Promise<
+    Array<{
+      sessionId: string;
+      pageviews: number;
+      events: number;
+      clientName: string;
+      osName: string;
+      deviceType: string;
+    }>
+  > => {
+    if (sessionIds.length === 0) return [];
+    const sessionFilter = `AND sessionId IN (${sessionIds.map((id) => escape(id)).join(',')})`;
+    const resultSet = await clickhouseClient.query({
+      query: `
+        SELECT
+          e.sessionId as sessionId,
+          countIf(e.isPageView = 1) as pageviews,
+          countIf(e.isPageView <> 1) as events,
+          argMaxIf(e.clientName, e.createdAt, e.clientName <> '' AND lowerUTF8(e.clientName) <> 'unknown') as clientName,
+          argMaxIf(e.osName, e.createdAt, e.osName <> '' AND lowerUTF8(e.osName) <> 'unknown') as osName,
+          argMaxIf(e.deviceType, e.createdAt, e.deviceType <> '' AND lowerUTF8(e.deviceType) <> 'unknown') as deviceType
+        FROM ${currentUserEventRows(projectId, userId, {
+          columns: 'userId, sessionId, createdAt, isPageView, clientName, osName, deviceType',
+          candidateFilter: sessionFilter,
+          outerFilter: sessionFilter,
+        })} AS e
+        GROUP BY e.sessionId`,
+      format: 'JSONEachRow',
+    });
+    const rows = (await resultSet.json()) as Array<{
+      sessionId: string;
+      pageviews: number | string;
+      events: number | string;
+      clientName: string;
+      osName: string;
+      deviceType: string;
+    }>;
+    return rows.map((row) => ({
+      sessionId: row.sessionId,
+      pageviews: Number(row.pageviews ?? 0),
+      events: Number(row.events ?? 0),
+      clientName: row.clientName ?? '',
+      osName: row.osName ?? '',
+      deviceType: row.deviceType ?? '',
+    }));
   },
   getLatestEventsByUserId: async (props: {
     projectId: bigint;
     userId: bigint;
+    sessionId?: string;
     limit?: number;
     offset?: number;
     cursor?: string;
@@ -316,8 +509,19 @@ export const clickhouseEvent = {
     endDate?: Date;
     date?: string; // YYYY-MM-DD format
     filterConfig?: IFilterConfig;
-  }): Promise<Array<ClickhouseEvent & { isOnline: boolean }>> => {
-    const { projectId, userId, limit = EVENT_LIMIT, offset, cursor, startDate, endDate, date, filterConfig } = props;
+  }): Promise<Array<ClickhouseEvent>> => {
+    const {
+      projectId,
+      userId,
+      sessionId,
+      limit = EVENT_LIMIT,
+      offset,
+      cursor,
+      startDate,
+      endDate,
+      date,
+      filterConfig,
+    } = props;
 
     // Build filter queries using the existing filter system
     const { filterQueries } = filterConfig
@@ -326,35 +530,28 @@ export const clickhouseEvent = {
         })
       : { filterQueries: '' };
 
-    const cursorClause = cursor ? ` AND createdAt < ${escape(cursor)}` : '';
-    const dateClause = date ? ` AND toDate(createdAt) = ${escape(date)}` : '';
+    const sessionFilter = sessionId ? `AND sessionId = ${escape(sessionId)}` : '';
+    const outerFilter = [sessionFilter, filterQueries || ''].filter(Boolean).join(' ');
 
     const resultSet = await clickhouseClient.query({
       query: `
-        SELECT ${EVENT_KEY_SELECTOR}, 
-               max(createdAt) >= ${ONLINE_USERS_INTERVAL_QUERY} as isOnline,
-               max(createdAt) as eventTime
-        FROM ${TABLE_NAME} 
-        WHERE projectId = ${escape(projectId)} 
-        AND userId = ${escape(userId)}${cursorClause}${dateClause}
-        ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
-        ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
-        ${filterQueries || ''}
-        GROUP BY id 
-        HAVING sum(sign) > 0 
-        ORDER BY eventTime DESC 
+        SELECT ${EVENT_KEY_SELECTOR}
+        FROM ${currentUserEventRows(projectId, userId, {
+          startDate,
+          endDate,
+          cursor,
+          date,
+          candidateFilter: sessionFilter,
+          outerFilter,
+        })}
+        ORDER BY createdAt DESC
         LIMIT ${escape(limit)}
         ${offset !== undefined ? `OFFSET ${escape(offset)}` : ''}`,
       format: 'JSONEachRow',
     });
 
     const result = (await resultSet.json()) as Array<any>;
-    return result.map((row) => {
-      return {
-        ...mapRowToEvent(row),
-        isOnline: Boolean(row['isOnline']),
-      };
-    });
+    return result.map(mapRowToEvent);
   },
   queryUsers: withSpan('queryUsers', async (input: QueryUsersInput) => {
     const {
@@ -374,46 +571,42 @@ export const clickhouseEvent = {
       startDate,
       endDate,
     );
-    const searchQuery = search ? `AND displayName ILIKE ${escape('%' + search + '%')}` : '';
+    // Case-insensitive "contains" on the name and the identifier (e.g. an email address); unlike ILIKE, % and _ in
+    // the search text match themselves.
+    const searchQuery = search
+      ? `AND (positionCaseInsensitiveUTF8(u.displayName, ${escape(search)}) > 0 OR positionCaseInsensitiveUTF8(u.identifier, ${escape(search)}) > 0)`
+      : '';
+    const lastSeenExpr = getEffectiveLastSeenExpression('u.maxEventCreatedAt', endDate);
     const cursor = pagination.type === 'lastSeenCursor' ? pagination.cursor : undefined;
     const cursorQuery = cursor
-      ? `AND (u.maxCreatedAt < '${formatClickhouseDate(cursor.lastSeenAt)}' OR (u.maxCreatedAt = '${formatClickhouseDate(cursor.lastSeenAt)}' AND u.userId > ${escape(cursor.userId)}))`
+      ? `AND (${lastSeenExpr} < '${formatClickhouseDate(cursor.lastSeenAt)}' OR (${lastSeenExpr} = '${formatClickhouseDate(cursor.lastSeenAt)}' AND u.userId > ${escape(cursor.userId)}))`
       : '';
 
     const resultSet = await clickhouseClient.query({
-      query: `SELECT u.userId as userId, u.identifier as identifier, u.displayName as displayName, u.countryCode as countryCode, u.city as city, u.maxCreatedAt as maxCreatedAt, u.isOnline as isOnline, if(u.latitude IS NULL OR u.longitude IS NULL, NULL, geoToH3(toFloat64(coalesce(u.latitude, 0)), toFloat64(coalesce(u.longitude, 0)), ${GLOBE_H3_RESOLUTION})) as h3BucketId, usr.avatarUrl as avatarUrl, usr.customData as customData${sortSelect}
+      query: `SELECT u.userId as userId, u.identifier as identifier, u.displayName as displayName, u.countryCode as countryCode, u.city as city, ${lastSeenExpr} as maxCreatedAt, coalesce(s.isOnline, 0) as isOnline, if(u.latitude IS NULL OR u.longitude IS NULL, NULL, geoToH3(toFloat64(coalesce(u.latitude, 0)), toFloat64(coalesce(u.longitude, 0)), ${GLOBE_H3_RESOLUTION})) as h3BucketId, usr.avatarUrl as avatarUrl, usr.customData as customData, ${FIRST_VISIT_SELECT}${sortSelect}
             FROM (
-              SELECT userId,
-                argMax(userIdentifier, eventCreatedAt) as identifier,
-                argMax(userDisplayName, eventCreatedAt) as displayName,
-                argMax(countryCode, eventCreatedAt) as countryCode,
-                argMax(city, eventCreatedAt) as city,
-                argMaxIf(eventLatitude, eventCreatedAt, eventLatitude IS NOT NULL AND eventLongitude IS NOT NULL) as latitude,
-                argMaxIf(eventLongitude, eventCreatedAt, eventLatitude IS NOT NULL AND eventLongitude IS NOT NULL) as longitude,
-                max(eventCreatedAt) as maxCreatedAt,
-                max(eventCreatedAt) >= ${ONLINE_USERS_INTERVAL_QUERY} as isOnline
-              FROM (
-                SELECT any(userId) as userId,
-                  argMax(userIdentifier, createdAt) as userIdentifier,
-                  argMax(userDisplayName, createdAt) as userDisplayName,
-                  argMax(countryCode, createdAt) as countryCode,
-                  argMax(city, createdAt) as city,
-                  argMax(latitude, createdAt) as eventLatitude,
-                  argMax(longitude, createdAt) as eventLongitude,
-                  max(createdAt) as eventCreatedAt
-                FROM ${TABLE_NAME}
-                WHERE projectId=${escape(projectId)}
-                  ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
-                  ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
-                GROUP BY ${TABLE_NAME}.userId, id
-                HAVING sum(sign) > 0
-              )
-              WHERE 1=1 ${filterQueries || ''}
+              SELECT e.userId as userId,
+                argMax(e.userIdentifier, e.createdAt) as identifier,
+                argMax(e.userDisplayName, e.createdAt) as displayName,
+                argMax(e.countryCode, e.createdAt) as countryCode,
+                argMax(e.city, e.createdAt) as city,
+                argMaxIf(e.latitude, e.createdAt, e.latitude IS NOT NULL AND e.longitude IS NOT NULL) as latitude,
+                argMaxIf(e.longitude, e.createdAt, e.latitude IS NOT NULL AND e.longitude IS NOT NULL) as longitude,
+                max(e.createdAt) as maxEventCreatedAt
+              FROM ${TABLE_NAME} AS e FINAL
+              WHERE e.projectId = ${escape(projectId)}
+                ${startDate ? `AND e.createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
+                ${endDate ? `AND e.createdAt < '${formatClickhouseDate(endDate)}'` : ''}
+                ${filterQueries || ''}
                 ${userFilterQueries ? `AND (${userFilterQueries})` : ''}
-              GROUP BY userId
+              GROUP BY e.userId
             ) u
+            LEFT ANY JOIN (
+              ${getOnlineSessionsByUserQuery(projectId)}
+            ) s ON u.userId = s.userId
             LEFT JOIN (
-              SELECT id, argMax(avatarUrl, updatedAt) as avatarUrl, argMax(customData, updatedAt) as customData
+              SELECT id, argMax(avatarUrl, updatedAt) as avatarUrl, argMax(customData, updatedAt) as customData,
+                1 as hasUserRow, ${FIRST_VISIT_USER_COLUMNS}
               FROM user
               WHERE projectId=${escape(projectId)}
               GROUP BY id
@@ -429,7 +622,7 @@ export const clickhouseEvent = {
       format: 'JSONEachRow',
     });
     const result = (await resultSet.json()) as Array<any>;
-    return result.map((row) => {
+    const users = result.map((row) => {
       const data =
         typeof row.customData === 'string' && row.customData.length > 0
           ? (JSON.parse(row.customData) as Record<string, unknown>)
@@ -437,6 +630,8 @@ export const clickhouseEvent = {
 
       return {
         id: BigInt(row.userId),
+        // Only identified users have a row in the user table, which stores their first visit.
+        firstVisit: Number(row.hasUserRow) === 1 ? mapFirstVisitRow(row) : null,
         identifier: row.identifier as string,
         displayName: row.displayName as string,
         countryCode: row.countryCode as string,
@@ -449,16 +644,39 @@ export const clickhouseEvent = {
         data,
       };
     });
+
+    // Hydrate lastSeenAt with finished-session endedAt for the returned page (without a full-period session FINAL join).
+    // Skip for lastSeenCursor pagination so the cursor timestamp always matches the SQL lastSeenExpr.
+    if (pagination.type === 'offset' && users.length > 0) {
+      const latestEndedAtByUserId = await clickhouseSession.findLatestEndedAtByUserIds(
+        projectId,
+        users.map((user) => user.id),
+        { startDate, endDate },
+      );
+      for (const user of users) {
+        const sessionEndedAt = latestEndedAtByUserId.get(user.id);
+        if (
+          sessionEndedAt &&
+          new Date(clickhouseDateToISO(sessionEndedAt)).getTime() >
+            new Date(clickhouseDateToISO(user.lastSeenAt)).getTime()
+        ) {
+          user.lastSeenAt = sessionEndedAt;
+        }
+      }
+    }
+
+    return users;
   }),
   getAllEventsCount: withSpan('getAllEventsCount', async (projectId: bigint) => {
     const resultSet = await clickhouseClient.query({
-      query: `SELECT count() FROM ${TABLE_NAME} WHERE projectId=${escape(projectId)} GROUP BY id HAVING sum(sign) > 0`,
+      query: `SELECT count() as count FROM ${TABLE_NAME} WHERE projectId = ${escape(projectId)}`,
       format: 'JSONEachRow',
     });
-    const result = (await resultSet.json()) as Array<any>;
-    return result.length > 0 ? Number(result[0]['count()']) : 0;
+    const result = (await resultSet.json()) as Array<{ count: string | number }>;
+    return result.length > 0 ? Number(result[0].count) : 0;
   }),
   getActiveProjectsCountSince: withSpan('getActiveProjectsCountSince', async (sinceDate: Date) => {
+    // projectId and createdAt are immutable and event_v2 has no tombstones, so no FINAL needed.
     const resultSet = await clickhouseClient.query({
       query: `SELECT count(distinct projectId) as projects FROM ${TABLE_NAME} WHERE createdAt >= '${formatClickhouseDate(sinceDate)}'`,
       format: 'JSONEachRow',
@@ -468,11 +686,11 @@ export const clickhouseEvent = {
   }),
   getEventsCountAcrossAllProjects: withSpan('getEventsCountAcrossAllProjects', async () => {
     const resultSet = await clickhouseClient.query({
-      query: `SELECT count(id) FROM ${TABLE_NAME} WHERE createdAt >= NOW() - INTERVAL 24 HOUR`,
+      query: `SELECT count() as count FROM ${TABLE_NAME} WHERE createdAt >= NOW() - INTERVAL 24 HOUR`,
       format: 'JSONEachRow',
     });
-    const result = (await resultSet.json()) as Array<any>;
-    return result.length > 0 ? Number(result[0]['count(id)']) : 0;
+    const result = (await resultSet.json()) as Array<{ count: string | number }>;
+    return result.length > 0 ? Number(result[0].count) : 0;
   }),
   getPageViewTimeSeries: withSpan('getPageViewTimeSeries', async (projectId: bigint, filterOptions: FilterOptions) => {
     const { timeSpan, startDate, endDate, filterQueries, filterConfig } = filterOptions;
@@ -527,9 +745,12 @@ export const clickhouseEvent = {
   ),
   getCurrentActiveUsers: withSpan('getCurrentActiveUsers', async (projectId: bigint, filterQueries?: string) => {
     const resultSet = await clickhouseClient.query({
-      query: `SELECT count(distinct userId) as users from ${TABLE_NAME} WHERE projectId=${escape(
-        projectId,
-      )} AND createdAt >= ${ONLINE_USERS_INTERVAL_QUERY} ${filterQueries || ''};`,
+      query: `SELECT count() as users
+        FROM (
+          ${getOnlineSessionsByUserQuery(projectId)}
+        )
+        WHERE 1=1
+        ${filterQueries || ''};`,
       format: 'JSONEachRow',
     });
     const result = (await resultSet.json()) as Array<any>;
@@ -562,7 +783,7 @@ export const clickhouseEvent = {
     const pageFilterQueries = buildPageFilterQueries(filterConfig);
 
     const resultSet = await clickhouseClient.query({
-      query: `SELECT origin, pathname, count() as pageViews, count(distinct userId) as users from event WHERE projectId=${escape(
+      query: `SELECT origin, pathname, count() as pageViews, count(distinct userId) as users from ${TABLE_NAME} WHERE projectId=${escape(
         projectId,
       )} AND isPageView = 1 AND createdAt >= '${formatClickhouseDate(startDate)}' 
       ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
@@ -583,7 +804,7 @@ export const clickhouseEvent = {
     const browserFilterQueries = buildBrowserFilterQueries(filterConfig);
 
     const resultSet = await clickhouseClient.query({
-      query: `SELECT clientName, count(distinct userId) as users from event WHERE projectId=${escape(
+      query: `SELECT clientName, count(distinct userId) as users from ${TABLE_NAME} WHERE projectId=${escape(
         projectId,
       )} AND isPageView = 1 AND clientType = 'browser' AND createdAt >= '${formatClickhouseDate(startDate)}' 
       ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
@@ -602,7 +823,7 @@ export const clickhouseEvent = {
     const deviceFilterQueries = buildDeviceFilterQueries(filterConfig);
 
     const resultSet = await clickhouseClient.query({
-      query: `SELECT deviceType, count(distinct userId) as users from event WHERE projectId=${escape(
+      query: `SELECT deviceType, count(distinct userId) as users from ${TABLE_NAME} WHERE projectId=${escape(
         projectId,
       )} AND isPageView = 1 AND clientType = 'browser' AND createdAt >= '${formatClickhouseDate(startDate)}' 
       ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
@@ -621,7 +842,7 @@ export const clickhouseEvent = {
     const osFilterQueries = buildOsFilterQueries(filterConfig);
 
     const resultSet = await clickhouseClient.query({
-      query: `SELECT osName, count(distinct userId) as users from event WHERE projectId=${escape(
+      query: `SELECT osName, count(distinct userId) as users from ${TABLE_NAME} WHERE projectId=${escape(
         projectId,
       )} AND isPageView = 1 AND clientType = 'browser' AND createdAt >= '${formatClickhouseDate(startDate)}' 
       ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
@@ -640,7 +861,7 @@ export const clickhouseEvent = {
     const eventFilterQueries = buildEventFilterQueries(filterConfig);
 
     const resultSet = await clickhouseClient.query({
-      query: `SELECT name, count() as count, count(distinct userId) as users from event WHERE projectId=${escape(
+      query: `SELECT name, count() as count, count(distinct userId) as users from ${TABLE_NAME} WHERE projectId=${escape(
         projectId,
       )} AND isPageView <> 1 AND createdAt >= '${formatClickhouseDate(startDate)}' 
       ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
@@ -663,7 +884,7 @@ export const clickhouseEvent = {
       query: `SELECT count(), ${formatDateExpression(
         { timeSpan, startDate, endDate },
         'createdAt',
-      )} as date from event WHERE projectId=${escape(
+      )} as date from ${TABLE_NAME} WHERE projectId=${escape(
         projectId,
       )} AND isPageView <> 1 AND createdAt >= '${formatClickhouseDate(startDate)}' ${
         endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''
@@ -723,7 +944,8 @@ export const clickhouseEvent = {
       const resultSet = await clickhouseClient.query({
         query: `
       SELECT ${groupExpression} as groupKey, ${metricExpression} as metricValue
-      FROM event
+      FROM ${TABLE_NAME}
+      ${getMetricsGroupJoin(grouping, projectId)}
       WHERE projectId = ${escape(projectId)}
         AND createdAt >= '${formatClickhouseDate(startDate)}'
         ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
@@ -765,7 +987,8 @@ export const clickhouseEvent = {
           sessionId,
           ${groupExpression} as groupKey,
           count() as pageViews
-        FROM event
+        FROM ${TABLE_NAME}
+        ${getMetricsGroupJoin(grouping, projectId)}
         WHERE projectId = ${escape(projectId)}
           AND isPageView = 1
           AND createdAt >= '${formatClickhouseDate(startDate)}'
@@ -802,7 +1025,7 @@ export const clickhouseEvent = {
             sessionId,
             ${formatDateExpression({ timeSpan, startDate, endDate }, 'createdAt')} as date,
             count() as pageViews
-          FROM ${TABLE_NAME} 
+          FROM ${TABLE_NAME}
           WHERE projectId=${escape(projectId)} 
             AND isPageView = 1 
             AND createdAt >= '${formatClickhouseDate(startDate)}'
@@ -890,7 +1113,7 @@ export const clickhouseEvent = {
     'getUsagePerProject',
     async (projectIds: Array<string>, startDate: Date, endDate: Date) => {
       const resultSet = await clickhouseClient.query({
-        query: `SELECT projectId, count() as events from ${TABLE_NAME} WHERE projectId IN (${projectIds
+        query: `SELECT projectId, count() as events from ${FINAL_TABLE_NAME} WHERE projectId IN (${projectIds
           .map((id) => escape(id))
           .join(',')}) 
         AND createdAt >= toStartOfDay(parseDateTimeBestEffortOrNull('${formatClickhouseDate(startDate)}'))
@@ -909,17 +1132,35 @@ export const clickhouseEvent = {
   ),
 
   insert: async (events: Array<ClickhouseEvent>) => {
+    if (events.length === 0) return;
+    // Initial inserts always write revision = 1: job retries deduplicate cleanly against revision 1,
+    // and a late retry of an already-merged event (revision > 1) cannot overwrite its moved state.
     await clickhouseInsert({
       table: TABLE_NAME,
       settings: ingestionInsertSettings(),
-      values: events.map((event) => ({ ...event, sign: 1 })),
+      values: events.map((event) => ({ ...event, revision: '1' })),
     });
   },
-  delete: async (events: Array<ClickhouseEvent>) => {
-    await clickhouseInsert({
-      table: TABLE_NAME,
-      values: events.map((event) => ({ ...event, sign: -1 })),
-    });
+  /**
+   * Moves events to another user or session by inserting a higher revision for each moved event.
+   * Because `(projectId, createdAt, id)` is immutable, the new revision shares the same partition
+   * and sorting key as the previous revision and atomically replaces it under ReplacingMergeTree.
+   * Retrying a batch is idempotent: each event's revision strictly exceeds its prior revision,
+   * and a re-read on retry skips events that have already moved.
+   */
+  moveEvents: async (moves: Array<{ from: EventRevisionRow; to: ClickhouseEvent }>) => {
+    if (moves.length === 0) return;
+    // Small enough to stay within a single ClickHouse insert block even with large customData/headers.
+    const BATCH_SIZE = 2_000;
+    for (let offset = 0; offset < moves.length; offset += BATCH_SIZE) {
+      await clickhouseInsert({
+        table: TABLE_NAME,
+        values: moves.slice(offset, offset + BATCH_SIZE).map(({ from, to }) => ({
+          ...to,
+          revision: String(from.revision + BigInt(1)),
+        })),
+      });
+    }
   },
   getEventCountsByDay: async (props: {
     projectId: bigint;
@@ -930,15 +1171,11 @@ export const clickhouseEvent = {
 
     const resultSet = await clickhouseClient.query({
       query: `
-        SELECT date, count(*) as count FROM (
-          SELECT toDate(any(createdAt)) as date
-          FROM ${TABLE_NAME}
-          WHERE projectId = ${escape(projectId)}
-          AND userId = ${escape(userId)}
-          AND createdAt >= '${formatClickhouseDate(startDate)}'
-          GROUP BY id
-          HAVING sum(sign) > 0 
-        )
+        SELECT toDate(createdAt) as date, count() as count
+        FROM ${currentUserEventRows(projectId, userId, {
+          startDate,
+          columns: 'userId, createdAt',
+        })}
         GROUP BY date
         ORDER BY date ASC
       `,
@@ -972,16 +1209,12 @@ export const clickhouseEvent = {
 
     const resultSet = await clickhouseClient.query({
       query: `
-        SELECT userId, date, count(*) as count FROM (
-          SELECT userId, toDate(any(createdAt)) as date
-          FROM ${TABLE_NAME}
-          WHERE projectId = ${escape(projectId)}
-          AND userId IN (${userIds.map((id) => escape(id)).join(',')})
-          AND createdAt >= '${formatClickhouseDate(startDate)}'
-          ${eventFilterClause}
-          GROUP BY id, userId
-          HAVING sum(sign) > 0
-        )
+        SELECT userId, toDate(createdAt) as date, count() as count
+        FROM ${currentUserEventRows(projectId, userIds, {
+          startDate,
+          immutableFilter: eventFilterClause,
+          columns: 'userId, createdAt',
+        })}
         GROUP BY userId, date
       `,
       format: 'JSONEachRow',
@@ -996,32 +1229,34 @@ export const clickhouseEvent = {
   },
   getEventProperties: withSpan(
     'getEventProperties',
-    async (projectId: bigint, eventName: string, filterOptions: Omit<FilterOptions, 'timeSpan'>) => {
+    async (projectId: bigint, eventNames: string[], filterOptions: Omit<FilterOptions, 'timeSpan'>) => {
       const { startDate, endDate, filterQueries, filterConfig } = filterOptions;
       const eventFilterQueries = buildEventFilterQueries(filterConfig);
 
       const resultSet = await clickhouseClient.query({
         query: `
-          SELECT 
+          SELECT
+            name as eventName,
             arrayJoin(JSONExtractKeys(customData)) as property,
             count() as count,
             count(distinct userId) as users
           FROM ${TABLE_NAME}
           WHERE projectId = ${escape(projectId)}
-            AND name = ${escape(eventName)}
+            AND name IN (${escape(eventNames)})
             AND createdAt >= '${formatClickhouseDate(startDate)}'
             ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
             AND isPageView <> 1
             ${eventFilterQueries ? `AND (${eventFilterQueries})` : ''}
             ${filterQueries || ''}
-          GROUP BY property
-          ORDER BY count DESC
+          GROUP BY eventName, property
+          ORDER BY eventName, count DESC, property
         `,
         format: 'JSONEachRow',
       });
 
       const result = (await resultSet.json()) as Array<any>;
       return result.map((row) => ({
+        eventName: row.eventName as string,
         name: row.property as string,
         count: Number(row.count),
         users: Number(row.users),
@@ -1068,6 +1303,8 @@ export const clickhouseEvent = {
     async (projectId: bigint, eventName: string, startDate: Date, operator: z.infer<typeof stringOperatorsSchema>) => {
       const eventNameCondition = buildStringFilterQuery('name', { operator, value: eventName });
 
+      // Raw read (no FINAL): customData, name, isPageView and createdAt are immutable and event_v2
+      // has no tombstones, so distinct (property, value) pairs are identical across revisions.
       const resultSet = await clickhouseClient.query({
         query: `
           SELECT
@@ -1119,24 +1356,27 @@ export const clickhouseEvent = {
 
       const resultSet = await clickhouseClient.query({
         query: `
-          SELECT ${EVENT_KEY_SELECTOR}, max(createdAt) as eventTime, any(usr.avatarUrl) as avatarUrl
-          FROM ${TABLE_NAME}
-          LEFT JOIN (
+          SELECT e.*, usr.avatarUrl as avatarUrl
+          FROM (
+            SELECT ${EVENT_KEY_SELECTOR}
+            FROM ${FINAL_TABLE_NAME}
+            WHERE projectId = ${escape(projectId)}
+              AND isPageView <> 1
+              ${cursorClause}
+              ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
+              ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
+              ${filterQueries || ''}
+            ORDER BY createdAt DESC
+            LIMIT ${escape(limit)}
+          ) e
+          LEFT ANY JOIN (
             SELECT id, argMax(avatarUrl, updatedAt) as avatarUrl
             FROM user
-            WHERE projectId=${escape(projectId)}
+            WHERE projectId = ${escape(projectId)}
             GROUP BY id
             HAVING argMax(deleted, updatedAt) = 0
-          ) usr ON userId = usr.id
-          PREWHERE projectId = ${escape(projectId)} AND isPageView <> 1
-          WHERE 1=1 ${cursorClause}
-          ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
-          ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
-          ${filterQueries || ''}
-          GROUP BY id
-          HAVING sum(sign) > 0
-          ORDER BY eventTime DESC
-          LIMIT ${escape(limit)}`,
+          ) usr ON e.userId = usr.id
+          ORDER BY e.createdAt DESC`,
         format: 'JSONEachRow',
       });
 
@@ -1158,10 +1398,15 @@ export const clickhouseEvent = {
   ): Promise<Array<{ funnelId: string; funnelName: string; completedStep: number; totalSteps: number }>> => {
     if (funnels.length === 0) return [];
 
+    const userEventsSource = currentUserEventRows(projectId, userId, {
+      startDate,
+      endDate,
+      columns: 'projectId, userId, createdAt, isPageView, name, pathname, origin, urlHash, customData',
+    });
+
     const results = await Promise.all(
       funnels.map(async (funnel) => {
         const stepConditions = buildFunnelStepConditions(funnel.steps, projectId);
-        const userCondition = `AND userId = ${escape(userId)}`;
 
         const funnelSubquery = buildWindowFunnelSubquery(
           projectId,
@@ -1169,7 +1414,8 @@ export const clickhouseEvent = {
           startDate,
           endDate,
           undefined,
-          userCondition,
+          undefined,
+          userEventsSource,
         );
 
         const resultSet = await clickhouseClient.query({

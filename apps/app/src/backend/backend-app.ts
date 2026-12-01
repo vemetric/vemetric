@@ -1,5 +1,4 @@
 import { trpcServer } from '@hono/trpc-server';
-import { isRequestAbortError } from '@vemetric/common/request-abort';
 import { getClientIp } from '@vemetric/common/request-ip';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
@@ -66,7 +65,7 @@ export function createBackendApp() {
         },
         onResLevel: (c) => {
           if (c.error) {
-            if (isRequestAbortError(c.error)) {
+            if (c.error.name === 'AbortError') {
               return 'trace';
             }
             if (c.error instanceof HTTPException) {
@@ -91,7 +90,7 @@ export function createBackendApp() {
     await next();
 
     if (context.error) {
-      if (isRequestAbortError(context.error)) {
+      if (context.error.name === 'AbortError') {
         return;
       }
       // Skip logging for expected client errors (4xx)
@@ -160,7 +159,7 @@ export function createBackendApp() {
       onError: ({ error, path, input }) => {
         // Only log actual server errors, not expected client errors (UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST)
         const clientErrorCodes = ['UNAUTHORIZED', 'FORBIDDEN', 'NOT_FOUND', 'BAD_REQUEST'];
-        if (clientErrorCodes.includes(error.code) || isRequestAbortError(error.cause)) {
+        if (clientErrorCodes.includes(error.code)) {
           return;
         }
         logger.error({ err: error, path, input }, 'An error occured');

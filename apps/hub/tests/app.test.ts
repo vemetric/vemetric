@@ -152,7 +152,7 @@ describe('hub beacon endpoints', () => {
     );
   });
 
-  it('returns 499 without logging an error when the client disconnects while sending the body', async () => {
+  it('returns 400 without logging an error when the client disconnects while sending the body', async () => {
     const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined as never);
     try {
       const stream = new ReadableStream({
@@ -173,7 +173,7 @@ describe('hub beacon endpoints', () => {
         }),
       );
 
-      expect(res.status).toBe(499);
+      expect(res.status).toBe(400);
       expect(mocks.trackEvent).not.toHaveBeenCalled();
       expect(errorSpy).not.toHaveBeenCalled();
     } finally {

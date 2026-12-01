@@ -1,5 +1,4 @@
-import { Hono } from 'hono';
-import { HTTPException } from 'hono/http-exception';
+import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { loggingMiddleware } from './logging';
 import type { PublicApiHonoEnv } from '../types';
@@ -15,10 +14,26 @@ vi.mock('../utils/api-logger', () => ({
   logger: loggerMock,
 }));
 
-function createTestApp(routeHandler: (c: { req: { json: () => Promise<unknown> } }) => Promise<Response>) {
-  const app = new Hono<PublicApiHonoEnv>();
+function createTestApp(routeHandler: (body: { period: string }) => Response | Promise<Response>) {
+  const app = new OpenAPIHono<PublicApiHonoEnv>();
   app.use('/v1/*', loggingMiddleware);
-  app.post('/v1/analytics/query', (c) => routeHandler(c));
+  const route = createRoute({
+    method: 'post',
+    path: '/v1/analytics/query',
+    request: {
+      body: {
+        content: {
+          'application/json': {
+            schema: z.object({ period: z.string() }),
+          },
+        },
+      },
+    },
+    responses: {
+      200: { description: 'OK' },
+    },
+  });
+  app.openapi(route, (c) => routeHandler(c.req.valid('json')));
   app.onError(errorHandler);
   return app;
 }
@@ -29,10 +44,7 @@ describe('public API logging middleware & error handler', () => {
   });
 
   it('logs normal requests without cloning or pre-reading the body', async () => {
-    const app = createTestApp(async (c) => {
-      const body = await c.req.json();
-      return Response.json(body);
-    });
+    const app = createTestApp((body) => Response.json(body));
 
     const req = new Request('http://localhost/v1/analytics/query', {
       method: 'POST',
@@ -57,11 +69,8 @@ describe('public API logging middleware & error handler', () => {
     );
   });
 
-  it('returns 499 without logging an error when the client aborts mid-body', async () => {
-    const app = createTestApp(async (c) => {
-      await c.req.json();
-      return Response.json({ ok: true });
-    });
+  it('returns 400 without logging an error when the client aborts mid-body', async () => {
+    const app = createTestApp((body) => Response.json(body));
     const stream = new ReadableStream({
       start(controller) {
         controller.error(new DOMException('The connection was closed.', 'AbortError'));
@@ -77,41 +86,21 @@ describe('public API logging middleware & error handler', () => {
       }),
     );
 
-    expect(res.status).toBe(499);
+    expect(res.status).toBe(400);
     expect(loggerMock.error).not.toHaveBeenCalled();
     expect(loggerMock.info).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'api.request',
         method: 'POST',
         path: '/v1/analytics/query',
-        status: 499,
+        status: 400,
       }),
     );
-  });
-
-  it('returns 499 without logging an error when a 400 validation error occurs on an aborted request', async () => {
-    const app = createTestApp(async () => {
-      throw new HTTPException(400, { message: 'Malformed JSON in request body' });
-    });
-    const controller = new AbortController();
-    controller.abort();
-
-    const res = await app.fetch(
-      new Request('http://localhost/v1/analytics/query', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: '{}',
-        signal: controller.signal,
-      }),
-    );
-
-    expect(res.status).toBe(499);
-    expect(loggerMock.error).not.toHaveBeenCalled();
   });
 
   it('logs unhandled errors at error level without request body content', async () => {
     const boom = new Error('unexpected failure');
-    const app = createTestApp(async () => {
+    const app = createTestApp(() => {
       throw boom;
     });
 
@@ -119,7 +108,7 @@ describe('public API logging middleware & error handler', () => {
       new Request('http://localhost/v1/analytics/query', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ secret: 'should-not-be-logged' }),
+        body: JSON.stringify({ period: '7d' }),
       }),
     );
 

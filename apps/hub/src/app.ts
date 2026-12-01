@@ -1,6 +1,5 @@
 import { formatClickhouseDate } from '@vemetric/common/date';
 import { EMPTY_GEO_DATA, getGeoDataFromIp } from '@vemetric/common/geo';
-import { isRequestAbortError } from '@vemetric/common/request-abort';
 import { getClientIp } from '@vemetric/common/request-ip';
 import { addToQueue } from '@vemetric/queues/queue-utils';
 import { updateUserDataModel, updateUserQueue } from '@vemetric/queues/update-user-queue';
@@ -42,9 +41,6 @@ app.use(
       },
       onResLevel: (c) => {
         if (c.error) {
-          if (isRequestAbortError(c.error)) {
-            return 'trace';
-          }
           if (c.error instanceof HTTPException) {
             if (c.error.status === 200) {
               return 'trace';
@@ -67,9 +63,6 @@ app.use('*', async (context, next) => {
   await next();
 
   if (context.error) {
-    if (isRequestAbortError(context.error)) {
-      return;
-    }
     if (context.error instanceof HTTPException) {
       // Skip logging for silently filtered events (200) and expected client errors (4xx)
       if (context.error.status === 200 || (context.error.status >= 400 && context.error.status < 500)) {
@@ -93,10 +86,7 @@ app.use('*', async (context, next) => {
   let bodyData: any = {};
   try {
     bodyData = await req.json();
-  } catch (err) {
-    if (isRequestAbortError(err) || req.raw.signal?.aborted) {
-      return new Response(null, { status: 499 });
-    }
+  } catch {
     // ignore json parse errors here
   }
 

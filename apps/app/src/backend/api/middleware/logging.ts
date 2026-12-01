@@ -1,4 +1,3 @@
-import { isRequestAbortError } from '@vemetric/common/request-abort';
 import { createMiddleware } from 'hono/factory';
 import { HTTPException } from 'hono/http-exception';
 import type { PublicApiHonoEnv } from '../types';
@@ -14,8 +13,6 @@ export const loggingMiddleware = createMiddleware<PublicApiHonoEnv>(async (c, ne
   } catch (error) {
     if (error instanceof HTTPException) {
       status = error.status;
-    } else if (isRequestAbortError(error)) {
-      status = 499;
     } else {
       status = 500;
     }

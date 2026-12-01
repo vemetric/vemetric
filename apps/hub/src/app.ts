@@ -1,5 +1,6 @@
 import { formatClickhouseDate } from '@vemetric/common/date';
 import { EMPTY_GEO_DATA, getGeoDataFromIp } from '@vemetric/common/geo';
+import { readClonedRequestBody } from '@vemetric/common/request-body';
 import { getClientIp } from '@vemetric/common/request-ip';
 import { addToQueue } from '@vemetric/queues/queue-utils';
 import { updateUserDataModel, updateUserQueue } from '@vemetric/queues/update-user-queue';
@@ -60,15 +61,15 @@ app.use(
 );
 
 app.use('*', async (context, next) => {
-  let content = '';
-  let url = '';
-  try {
-    const reqClone = context.req.raw.clone();
-    url = reqClone.url;
-    content = reqClone.body ? await Bun.readableStreamToText(reqClone.body) : '';
-  } catch (err) {
-    logger.error({ err }, 'Error while cloning and reading req body content');
+  const bodyResult = await readClonedRequestBody(context.req.raw);
+  if (bodyResult.status === 'aborted') {
+    return new Response(null, { status: 499 });
   }
+  if (bodyResult.status === 'error') {
+    logger.error({ err: bodyResult.err }, 'Error while cloning and reading req body content');
+  }
+  const content = bodyResult.status === 'ok' ? bodyResult.content : '';
+  const url = bodyResult.url;
 
   await next();
 

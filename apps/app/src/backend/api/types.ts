@@ -9,7 +9,6 @@ export type PublicApiHonoVars = {
   /** A failed project lookup, thrown after the rate limiter so the request still counts. */
   projectError?: ApiError;
   subscriptionStatus: SubscriptionStatus;
-  requestContent?: string;
 };
 
 export type PublicApiHonoEnv = {

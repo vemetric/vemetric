@@ -65,6 +65,9 @@ export function createBackendApp() {
         },
         onResLevel: (c) => {
           if (c.error) {
+            if (c.error.name === 'AbortError') {
+              return 'trace';
+            }
             if (c.error instanceof HTTPException) {
               if (c.error.status === 200) {
                 return 'trace';
@@ -84,24 +87,17 @@ export function createBackendApp() {
   );
 
   backendApp.use('*', async (context, next) => {
-    let content = '';
-    let url = '';
-    try {
-      const reqClone = context.req.raw.clone();
-      url = reqClone.url;
-      content = reqClone.body ? await Bun.readableStreamToText(reqClone.body) : '';
-    } catch (err) {
-      logger.error({ err }, 'Error while cloning and reading req body content');
-    }
-
     await next();
 
     if (context.error) {
+      if (context.error.name === 'AbortError') {
+        return;
+      }
       // Skip logging for expected client errors (4xx)
       if (context.error instanceof HTTPException && context.error.status >= 400 && context.error.status < 500) {
         return;
       }
-      logger.error({ url, err: context.error, reqContent: content }, 'An error occured');
+      logger.error({ url: context.req.url, err: context.error }, 'An error occured');
     }
   });
 

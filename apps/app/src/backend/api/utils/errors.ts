@@ -76,7 +76,6 @@ export function errorHandler(err: Error, c: Context<PublicApiHonoEnv>) {
       method: c.req.method,
       path: c.req.path,
       queryParams: c.req.query(),
-      reqContent: c.var.requestContent,
       apiKeyId: apiKey?.id,
       organizationId: apiKey?.organizationId,
       projectId: project?.id,

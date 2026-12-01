@@ -60,16 +60,6 @@ app.use(
 );
 
 app.use('*', async (context, next) => {
-  let content = '';
-  let url = '';
-  try {
-    const reqClone = context.req.raw.clone();
-    url = reqClone.url;
-    content = reqClone.body ? await Bun.readableStreamToText(reqClone.body) : '';
-  } catch (err) {
-    logger.error({ err }, 'Error while cloning and reading req body content');
-  }
-
   await next();
 
   if (context.error) {
@@ -79,7 +69,7 @@ app.use('*', async (context, next) => {
         return;
       }
     }
-    logger.error({ url, err: context.error, 'req.body': content }, 'An error occured');
+    logger.error({ url: context.req.url, err: context.error }, 'An error occured');
   }
 });
 

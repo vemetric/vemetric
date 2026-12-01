@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../src/app';
+import { logger } from '../src/utils/logger';
 
 const mocks = vi.hoisted(() => ({
   getProjectByToken: vi.fn(),
@@ -149,5 +150,34 @@ describe('hub beacon endpoints', () => {
       expect.anything(),
       expect.objectContaining({ Token: 'test-token' }),
     );
+  });
+
+  it('returns 400 without logging an error when the client disconnects while sending the body', async () => {
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined as never);
+    try {
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.error(new DOMException('The connection was closed.', 'AbortError'));
+        },
+      });
+
+      const res = await app.fetch(
+        new Request('http://localhost/e', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Token: 'test-token',
+          },
+          body: stream,
+          ...({ duplex: 'half' } as Record<string, unknown>),
+        }),
+      );
+
+      expect(res.status).toBe(400);
+      expect(mocks.trackEvent).not.toHaveBeenCalled();
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

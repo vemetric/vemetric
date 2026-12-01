@@ -1363,7 +1363,7 @@ export const bots = [
   {
     regex: 'Qwantify|Qwantbot',
     name: 'Qwantbot',
-    category: 'Crawler',
+    category: 'Search bot',
     url: 'https://help.qwant.com/bot/',
     producer: { name: 'Qwant Corporation', url: 'https://www.qwant.com/' },
   },
@@ -2079,6 +2079,13 @@ export const bots = [
   { regex: 'Slurp', name: 'Inktomi Slurp' },
   { regex: 'Speedy ?Spider', name: 'Speedy' },
   { regex: 'nrsbot|NetResearchServer', name: 'NetResearchServer' },
+  {
+    regex: 'ScooterZA',
+    name: 'ScooterZA',
+    category: 'Crawler',
+    url: 'https://techwarrior.co.za/scooterza/',
+    producer: { name: 'Tech Warrior', url: 'https://techwarrior.co.za/' },
+  },
   { regex: 'scooter', name: 'Scooter' },
   { regex: 'gigabot', name: 'Gigabot' },
   {
@@ -4987,6 +4994,20 @@ export const bots = [
     category: 'Service Agent',
     url: 'https://tunein.com/',
     producer: { name: 'TuneIn, Inc.', url: 'https://tunein.com/' },
+  },
+  {
+    regex: 'EnfiladeBot',
+    name: 'EnfiladeBot',
+    category: 'Crawler',
+    url: 'https://enfilade.guide/en/about-our-crawler',
+    producer: { name: 'Enfilade', url: 'https://enfilade.guide/' },
+  },
+  {
+    regex: 'CookieRocksBot',
+    name: 'CookieRocksBot',
+    category: 'Crawler',
+    url: 'https://cookierocks.com/bot/',
+    producer: { name: 'Cookie Rocks', url: 'https://cookierocks.com/' },
   },
   {
     regex:

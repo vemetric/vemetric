@@ -174,7 +174,10 @@ describe('deleteQueuedUsers', () => {
     ]);
 
     expect(await deleteQueuedUsers()).toEqual({ deleted: 2, remaining: 0 });
-    expect(dbClickhouseDeletion.findPendingUsers).toHaveBeenCalledWith(QUEUED_USERS_MIN_AGE_MS, QUEUED_USERS_BATCH_SIZE);
+    expect(dbClickhouseDeletion.findPendingUsers).toHaveBeenCalledWith(
+      QUEUED_USERS_MIN_AGE_MS,
+      QUEUED_USERS_BATCH_SIZE,
+    );
     expect(clickhouseDeletion.deleteUsers).toHaveBeenCalledWith([{ projectId: '3', userIds: ['10', '11'] }]);
     expect(dbUserIdentificationMap.deleteByUserIds).toHaveBeenCalledWith('3', ['10']);
     expect(dbUserIdentificationMap.deleteByUserIds).toHaveBeenCalledWith('3', ['11']);
@@ -233,7 +236,10 @@ describe('deleteQueuedUsers', () => {
     expect(deleteBufferedUserSessions).toHaveBeenCalledWith(BigInt(3), BigInt(10), ['current']);
     expect(deleteBufferedUserSessions).toHaveBeenCalledWith(BigInt(3), BigInt(11), []);
     expect(flushSessionBuffer).toHaveBeenCalledTimes(1);
-    expect(flushSessionBuffer).toHaveBeenCalledWith(2, ['vm:{session-state}:3:current', 'vm:{session-state}:3:pending']);
+    expect(flushSessionBuffer).toHaveBeenCalledWith(2, [
+      'vm:{session-state}:3:current',
+      'vm:{session-state}:3:pending',
+    ]);
   });
 
   it('clears the device cache and the create-device job deduplication', async () => {

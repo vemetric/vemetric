@@ -1,4 +1,4 @@
-import { readClonedRequestBody } from '@vemetric/common/request-body';
+import { isRequestAbortError } from '@vemetric/common/request-abort';
 import { createMiddleware } from 'hono/factory';
 import { HTTPException } from 'hono/http-exception';
 import type { PublicApiHonoEnv } from '../types';
@@ -8,21 +8,14 @@ export const loggingMiddleware = createMiddleware<PublicApiHonoEnv>(async (c, ne
   const start = Date.now();
   let status = 200;
 
-  const bodyResult = await readClonedRequestBody(c.req.raw);
-  if (bodyResult.status === 'aborted') {
-    return new Response(null, { status: 499 });
-  }
-  if (bodyResult.status === 'error') {
-    logger.error({ err: bodyResult.err }, 'Error while cloning and reading public API req body content');
-  }
-  c.set('requestContent', bodyResult.status === 'ok' ? bodyResult.content : '');
-
   try {
     await next();
     status = c.res.status;
   } catch (error) {
     if (error instanceof HTTPException) {
       status = error.status;
+    } else if (isRequestAbortError(error)) {
+      status = 499;
     } else {
       status = 500;
     }

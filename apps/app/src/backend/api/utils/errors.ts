@@ -1,3 +1,4 @@
+import { isRequestAbortError } from '@vemetric/common/request-abort';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
@@ -65,6 +66,10 @@ export function getErrorCode(error: unknown): ApiErrorCode {
 }
 
 export function errorHandler(err: Error, c: Context<PublicApiHonoEnv>) {
+  if (isRequestAbortError(err) || (err instanceof HTTPException && err.status === 400 && c.req.raw.signal?.aborted)) {
+    return new Response(null, { status: 499 });
+  }
+
   if (err instanceof HTTPException) {
     return c.json(createErrorBody(getErrorCode(err), err.message), err.status);
   }
@@ -76,7 +81,6 @@ export function errorHandler(err: Error, c: Context<PublicApiHonoEnv>) {
       method: c.req.method,
       path: c.req.path,
       queryParams: c.req.query(),
-      reqContent: c.var.requestContent,
       apiKeyId: apiKey?.id,
       organizationId: apiKey?.organizationId,
       projectId: project?.id,

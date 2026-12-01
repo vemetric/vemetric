@@ -1,5 +1,5 @@
 import { trpcServer } from '@hono/trpc-server';
-import { readClonedRequestBody } from '@vemetric/common/request-body';
+import { isRequestAbortError } from '@vemetric/common/request-abort';
 import { getClientIp } from '@vemetric/common/request-ip';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
@@ -66,6 +66,9 @@ export function createBackendApp() {
         },
         onResLevel: (c) => {
           if (c.error) {
+            if (isRequestAbortError(c.error)) {
+              return 'trace';
+            }
             if (c.error instanceof HTTPException) {
               if (c.error.status === 200) {
                 return 'trace';
@@ -85,24 +88,17 @@ export function createBackendApp() {
   );
 
   backendApp.use('*', async (context, next) => {
-    const bodyResult = await readClonedRequestBody(context.req.raw);
-    if (bodyResult.status === 'aborted') {
-      return new Response(null, { status: 499 });
-    }
-    if (bodyResult.status === 'error') {
-      logger.error({ err: bodyResult.err }, 'Error while cloning and reading req body content');
-    }
-    const content = bodyResult.status === 'ok' ? bodyResult.content : '';
-    const url = bodyResult.url;
-
     await next();
 
     if (context.error) {
+      if (isRequestAbortError(context.error)) {
+        return;
+      }
       // Skip logging for expected client errors (4xx)
       if (context.error instanceof HTTPException && context.error.status >= 400 && context.error.status < 500) {
         return;
       }
-      logger.error({ url, err: context.error, reqContent: content }, 'An error occured');
+      logger.error({ url: context.req.url, err: context.error }, 'An error occured');
     }
   });
 
@@ -164,7 +160,7 @@ export function createBackendApp() {
       onError: ({ error, path, input }) => {
         // Only log actual server errors, not expected client errors (UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST)
         const clientErrorCodes = ['UNAUTHORIZED', 'FORBIDDEN', 'NOT_FOUND', 'BAD_REQUEST'];
-        if (clientErrorCodes.includes(error.code)) {
+        if (clientErrorCodes.includes(error.code) || isRequestAbortError(error.cause)) {
           return;
         }
         logger.error({ err: error, path, input }, 'An error occured');

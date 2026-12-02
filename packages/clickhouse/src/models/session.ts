@@ -1,4 +1,5 @@
 import type { TimeSpan } from '@vemetric/common/charts/timespans';
+import { normalizeCountryCode } from '@vemetric/common/countries';
 import { formatClickhouseDate } from '@vemetric/common/date';
 import type { IFilterConfig } from '@vemetric/common/filters';
 import type { GeoData } from '@vemetric/common/geo';
@@ -179,7 +180,7 @@ function mapRowToSession(row: any): ClickhouseSession {
     } else if (BIGINT_KEYS.includes(key)) {
       (session as any)[key] = BigInt(keyValue);
     } else if (key === 'countryCode') {
-      session.countryCode = typeof keyValue === 'string' ? keyValue.replace(/\0/g, '') : '';
+      session.countryCode = normalizeCountryCode(keyValue);
     } else {
       (session as any)[key] = keyValue;
     }

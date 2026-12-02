@@ -1,3 +1,4 @@
+import { normalizeCountryCode } from '@vemetric/common/countries';
 import type { GeoData } from '@vemetric/common/geo';
 import { jsonStringify } from '@vemetric/common/json';
 import { escape } from 'sqlstring';
@@ -89,7 +90,7 @@ function mapRowToUser(row: any, idColName?: string): ClickhouseUser {
     } else if (BIGINT_KEYS.includes(key)) {
       (user as any)[key] = BigInt(keyValue);
     } else if (key === 'countryCode') {
-      user.countryCode = typeof keyValue === 'string' ? keyValue.replace(/\0/g, '') : '';
+      user.countryCode = normalizeCountryCode(keyValue);
     } else {
       (user as any)[key] = keyValue;
     }

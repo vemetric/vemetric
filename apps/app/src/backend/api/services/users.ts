@@ -1,4 +1,5 @@
 import type { z } from '@hono/zod-openapi';
+import { normalizeCountryCode } from '@vemetric/common/countries';
 import { isEntityUnknown } from '@vemetric/common/event';
 import type { IUserSortConfig } from '@vemetric/common/sort';
 import {
@@ -23,7 +24,7 @@ import type {
   usersSingleResponseSchema,
 } from '../schemas/users';
 import { mapApiEventFilter, mapApiFilterConfig } from '../utils/api-to-internal-filter-mapper';
-import { normalizeCountryCode, normalizeNullableString } from '../utils/common';
+import { normalizeNullableString } from '../utils/common';
 import { formatApiDate, resolveApiDateRange, toApiTimestamp } from '../utils/date';
 import { ApiError } from '../utils/errors';
 
@@ -166,7 +167,7 @@ export async function listUsers(ctx: ApiServiceContext, payload: UsersListInput)
         id: String(row.id),
         identifier,
         displayName,
-        country: normalizeCountryCode(row.countryCode),
+        country: normalizeCountryCode(row.countryCode) || null,
         city: normalizeNullableString(row.city),
         lastSeenAt: toApiTimestamp(row.lastSeenAt),
         isOnline: Boolean(row.isOnline),
@@ -217,7 +218,8 @@ export async function getUser({ project }: ApiServiceContext, userRef: UserRefer
   const countryCode =
     normalizeCountryCode(user?.countryCode) ||
     normalizeCountryCode(latestEvent?.countryCode) ||
-    normalizeCountryCode(latestSession?.countryCode);
+    normalizeCountryCode(latestSession?.countryCode) ||
+    null;
   const city = normalizeNullableString(user?.city || latestEvent?.city || latestSession?.city);
 
   return {
@@ -360,7 +362,7 @@ export async function getUserSessions(
         browser: normalizeKnownValue(summary?.clientName),
         os: normalizeKnownValue(summary?.osName),
         deviceType: normalizeKnownValue(summary?.deviceType),
-        country: normalizeCountryCode(session.countryCode),
+        country: normalizeCountryCode(session.countryCode) || null,
         city: normalizeNullableString(session.city),
         ...toApiVisitAttribution(session),
       };

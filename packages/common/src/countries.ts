@@ -1,5 +1,14 @@
 export const MAX_EXCLUDED_COUNTRIES = 25;
 
+/** Strips NUL bytes ClickHouse returns for unset FixedString(2) country codes. */
+export function normalizeCountryCode(value: string | null | undefined): string {
+  if (typeof value !== 'string') {
+    return '';
+  }
+
+  return value.replace(/\0/g, '').trim();
+}
+
 export const COUNTRIES = {
   AF: 'Afghanistan',
   AX: 'Aland Islands',

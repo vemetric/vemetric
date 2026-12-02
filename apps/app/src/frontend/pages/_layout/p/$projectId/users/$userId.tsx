@@ -1,5 +1,6 @@
 import { Box, Card, Flex, SimpleGrid, LinkOverlay, Skeleton, Spinner, Button, Icon } from '@chakra-ui/react';
 import { createFileRoute, Link } from '@tanstack/react-router';
+import { normalizeCountryCode } from '@vemetric/common/countries';
 import { filterConfigSchema } from '@vemetric/common/filters';
 import { useEffect } from 'react';
 import { TbArrowDown, TbActivity } from 'react-icons/tb';
@@ -74,8 +75,8 @@ function Page() {
   const isUserLoading = _isUserLoading || !userData;
   const isEventsLoading = !eventsData || (isPreviousData && events.length === 0);
 
-  const userCountryCode = user?.countryCode?.replace(/\0/g, '') || '';
-  const latestEventCountryCode = latestEvent?.countryCode?.replace(/\0/g, '') || '';
+  const userCountryCode = normalizeCountryCode(user?.countryCode);
+  const latestEventCountryCode = normalizeCountryCode(latestEvent?.countryCode);
   const countryCode = userCountryCode || latestEventCountryCode || undefined;
   const city = userCountryCode
     ? user?.city || (latestEventCountryCode === userCountryCode ? latestEvent?.city : undefined)

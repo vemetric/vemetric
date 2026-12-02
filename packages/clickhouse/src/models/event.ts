@@ -131,6 +131,8 @@ const mapRowToEvent = (row: Record<string, any>): ClickhouseEvent => {
       (event as any)[key] = keyValue ? JSON.parse(keyValue) : undefined;
     } else if (BIGINT_KEYS.includes(key)) {
       (event as any)[key] = BigInt(keyValue);
+    } else if (key === 'countryCode') {
+      event.countryCode = typeof keyValue === 'string' ? keyValue.replace(/\0/g, '') : '';
     } else {
       (event as any)[key] = keyValue;
     }
@@ -634,7 +636,7 @@ export const clickhouseEvent = {
         firstVisit: Number(row.hasUserRow) === 1 ? mapFirstVisitRow(row) : null,
         identifier: row.identifier as string,
         displayName: row.displayName as string,
-        countryCode: row.countryCode as string,
+        countryCode: typeof row.countryCode === 'string' ? row.countryCode.replace(/\0/g, '') : '',
         city: row.city as string,
         lastSeenAt: row.maxCreatedAt as string,
         lastEventFiredAt: isSortByEvent ? ((row.lastEventFiredAt as string | null) ?? null) : null,

@@ -5,10 +5,11 @@ export const getUserFirstPageViewData = (firstPageView: ClickhouseEvent | null) 
     return {};
   }
 
+  const countryCode = firstPageView.countryCode?.replace(/\0/g, '') || '';
+
   return {
     firstSeenAt: firstPageView.createdAt,
-    countryCode: firstPageView.countryCode,
-    city: firstPageView.city,
+    ...(countryCode ? { countryCode, city: firstPageView.city } : {}),
     initialDeviceId: firstPageView.deviceId,
     userAgent: firstPageView.userAgent,
     referrer: firstPageView.referrer,

@@ -88,6 +88,8 @@ function mapRowToUser(row: any, idColName?: string): ClickhouseUser {
       (user as any)[key] = keyValue ? JSON.parse(keyValue) : undefined;
     } else if (BIGINT_KEYS.includes(key)) {
       (user as any)[key] = BigInt(keyValue);
+    } else if (key === 'countryCode') {
+      user.countryCode = typeof keyValue === 'string' ? keyValue.replace(/\0/g, '') : '';
     } else {
       (user as any)[key] = keyValue;
     }

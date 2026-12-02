@@ -74,7 +74,12 @@ function Page() {
   const isUserLoading = _isUserLoading || !userData;
   const isEventsLoading = !eventsData || (isPreviousData && events.length === 0);
 
-  const countryCode = user?.countryCode || latestEvent?.countryCode;
+  const userCountryCode = user?.countryCode?.replace(/\0/g, '') || '';
+  const latestEventCountryCode = latestEvent?.countryCode?.replace(/\0/g, '') || '';
+  const countryCode = userCountryCode || latestEventCountryCode || undefined;
+  const city = userCountryCode
+    ? user?.city || (latestEventCountryCode === userCountryCode ? latestEvent?.city : undefined)
+    : latestEvent?.city;
   const isOnline = Boolean(userData?.isOnline ?? latestEvent?.isOnline);
 
   let lastDate: string | null = null;
@@ -240,6 +245,7 @@ function Page() {
           projectId={projectId}
           userId={userId}
           countryCode={countryCode}
+          city={city}
           isUserLoading={isUserLoading}
           isEventsLoading={isEventsLoading}
           userName={userName}

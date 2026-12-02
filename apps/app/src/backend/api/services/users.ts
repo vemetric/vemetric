@@ -214,7 +214,10 @@ export async function getUser({ project }: ApiServiceContext, userRef: UserRefer
   const displayName = normalizeNullableString(
     user?.displayName || latestEvent?.userDisplayName || latestSession?.userDisplayName,
   );
-  const countryCode = normalizeCountryCode(user?.countryCode || latestEvent?.countryCode || latestSession?.countryCode);
+  const countryCode =
+    normalizeCountryCode(user?.countryCode) ||
+    normalizeCountryCode(latestEvent?.countryCode) ||
+    normalizeCountryCode(latestSession?.countryCode);
   const city = normalizeNullableString(user?.city || latestEvent?.city || latestSession?.city);
 
   return {

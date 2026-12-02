@@ -178,6 +178,8 @@ function mapRowToSession(row: any): ClickhouseSession {
       (session as any)[key] = keyValue ? JSON.parse(keyValue) : undefined;
     } else if (BIGINT_KEYS.includes(key)) {
       (session as any)[key] = BigInt(keyValue);
+    } else if (key === 'countryCode') {
+      session.countryCode = typeof keyValue === 'string' ? keyValue.replace(/\0/g, '') : '';
     } else {
       (session as any)[key] = keyValue;
     }

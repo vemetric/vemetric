@@ -40,6 +40,7 @@ interface Props {
   projectId: string;
   userId: string;
   countryCode: string | undefined;
+  city: string | undefined;
   isUserLoading: boolean;
   isEventsLoading: boolean;
   userName: string;
@@ -48,7 +49,8 @@ interface Props {
 }
 
 export const UserDetailColumn = (props: Props) => {
-  const { projectId, userId, countryCode, isUserLoading, isEventsLoading, userName, selectedDate, isOnline } = props;
+  const { projectId, userId, countryCode, city, isUserLoading, isEventsLoading, userName, selectedDate, isOnline } =
+    props;
   const scrollableContentRef = useRef<HTMLDivElement>(null);
   const scrollableNodeRef = useRef<HTMLDivElement>(null);
   const [topOverlayVisible, setTopOverlayVisible] = useState(false);
@@ -154,12 +156,7 @@ export const UserDetailColumn = (props: Props) => {
                           )}
                         </Flex>
                         <Box flexGrow={1} />
-                        <LocationLabel
-                          textStyle="sm"
-                          color="fg.muted"
-                          countryCode={user?.countryCode ?? countryCode}
-                          city={user?.city}
-                        />
+                        <LocationLabel textStyle="sm" color="fg.muted" countryCode={countryCode} city={city} />
                       </Flex>
                       <Flex flexDir="column" gap={1.5} align="flex-end">
                         {deviceData?.clientName && (

@@ -460,6 +460,45 @@ describe('MCP server', () => {
       });
     });
 
+    it('falls back to latestEvent countryCode when user.countryCode is NUL-padded in get_user', async () => {
+      (findUserByIdentifierMock as Mock).mockResolvedValue({
+        id: BigInt(8),
+        identifier: 'u-8',
+        displayName: 'Kosovo User',
+        countryCode: '\0\0',
+        city: '',
+        firstSeenAt: '2026-02-01 08:00:00',
+        origin: '',
+        pathname: '',
+        customData: {},
+      });
+      (getLatestEventsByUserIdMock as Mock).mockResolvedValue([
+        {
+          id: 'evt-1',
+          sessionId: 'sess-1',
+          createdAt: '2026-02-08 10:00:00',
+          countryCode: 'XK',
+          city: 'Pristina',
+        },
+      ]);
+      (findLatestSessionByUserIdMock as Mock).mockResolvedValue(null);
+      const client = await connect();
+
+      const result = await client.callTool({
+        name: 'get_user',
+        arguments: { projectId: shop.id, identifier: 'u-8' },
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(result.structuredContent).toMatchObject({
+        user: {
+          id: '8',
+          country: 'XK',
+          city: 'Pristina',
+        },
+      });
+    });
+
     it('returns user sessions with metadata and event counts in get_user_sessions', async () => {
       const now = new Date();
       const activeStart = new Date(now.getTime() - 180_000).toISOString().replace('T', ' ').replace('Z', '');

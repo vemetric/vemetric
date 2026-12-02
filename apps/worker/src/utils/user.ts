@@ -1,3 +1,4 @@
+import { normalizeCountryCode } from '@vemetric/common/countries';
 import type { ClickhouseEvent } from 'clickhouse';
 
 export const getUserFirstPageViewData = (firstPageView: ClickhouseEvent | null) => {
@@ -5,10 +6,11 @@ export const getUserFirstPageViewData = (firstPageView: ClickhouseEvent | null) 
     return {};
   }
 
+  const countryCode = normalizeCountryCode(firstPageView.countryCode);
+
   return {
     firstSeenAt: firstPageView.createdAt,
-    countryCode: firstPageView.countryCode,
-    city: firstPageView.city,
+    ...(countryCode ? { countryCode, city: firstPageView.city } : {}),
     initialDeviceId: firstPageView.deviceId,
     userAgent: firstPageView.userAgent,
     referrer: firstPageView.referrer,

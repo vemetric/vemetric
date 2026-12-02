@@ -1,0 +1,13 @@
+<svg width="20" height="15" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <mask id="a" maskUnits="userSpaceOnUse" x="0" y="0" width="20" height="15">
+    <path fill="#fff" d="M0 0h20v15H0z"/>
+  </mask>
+  <g mask="url(#a)">
+    <path fill-rule="evenodd" clip-rule="evenodd" d="M0 0h20v15H0V0z" fill="#F7FCFF"/>
+    <path fill-rule="evenodd" clip-rule="evenodd" d="M0 0h8.333L0 6.25V0z" fill="#FECA00"/>
+    <path fill-rule="evenodd" clip-rule="evenodd" d="M20 0v15H0L20 0z" fill="#2E42A5"/>
+    <circle cx="5.8" cy="6.1" r="1.95" stroke="#272727" stroke-width=".45"/>
+    <path fill-rule="evenodd" clip-rule="evenodd" d="M5.8 3.3l.45 1.15h-.9L5.8 3.3zm0 5.6l.45-1.15h-.9L5.8 8.9zM3 6.1l1.15-.45v.9L3 6.1zm5.6 0l-1.15-.45v.9L8.6 6.1z" fill="#272727"/>
+    <path fill-rule="evenodd" clip-rule="evenodd" d="M5.8 4.65l.42.73.84-.01-.42.73.42.73-.84-.01-.42.73-.42-.73-.84.01.42-.73-.42-.73.84.01.42-.73z" fill="#E31D1C"/>
+  </g>
+</svg>

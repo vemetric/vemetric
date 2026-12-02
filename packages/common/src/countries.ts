@@ -1,5 +1,14 @@
 export const MAX_EXCLUDED_COUNTRIES = 25;
 
+/** Strips NUL bytes ClickHouse returns for unset FixedString(2) country codes. */
+export function normalizeCountryCode(value: string | null | undefined): string {
+  if (typeof value !== 'string') {
+    return '';
+  }
+
+  return value.replace(/\0/g, '').trim();
+}
+
 export const COUNTRIES = {
   AF: 'Afghanistan',
   AX: 'Aland Islands',
@@ -28,6 +37,7 @@ export const COUNTRIES = {
   BM: 'Bermuda',
   BT: 'Bhutan',
   BO: 'Bolivia',
+  BQ: 'Bonaire, Sint Eustatius and Saba',
   BA: 'Bosnia And Herzegovina',
   BW: 'Botswana',
   BV: 'Bouvet Island',
@@ -57,6 +67,7 @@ export const COUNTRIES = {
   CI: 'Cote D"Ivoire',
   HR: 'Croatia',
   CU: 'Cuba',
+  CW: 'Curaçao',
   CY: 'Cyprus',
   CZ: 'Czech Republic',
   DK: 'Denmark',
@@ -118,6 +129,7 @@ export const COUNTRIES = {
   KI: 'Kiribati',
   KR: 'Korea',
   KP: 'North Korea',
+  XK: 'Kosovo',
   KW: 'Kuwait',
   KG: 'Kyrgyzstan',
   LA: 'Lao People"s Democratic Republic',
@@ -200,12 +212,14 @@ export const COUNTRIES = {
   SC: 'Seychelles',
   SL: 'Sierra Leone',
   SG: 'Singapore',
+  SX: 'Sint Maarten',
   SK: 'Slovakia',
   SI: 'Slovenia',
   SB: 'Solomon Islands',
   SO: 'Somalia',
   ZA: 'South Africa',
   GS: 'South Georgia And Sandwich Isl.',
+  SS: 'South Sudan',
   ES: 'Spain',
   LK: 'Sri Lanka',
   SD: 'Sudan',

@@ -1,3 +1,4 @@
+import { normalizeCountryCode } from '@vemetric/common/countries';
 import { formatClickhouseDate } from '@vemetric/common/date';
 import type { GeoData } from '@vemetric/common/geo';
 import { NO_REFERRER } from '@vemetric/common/sources';
@@ -69,8 +70,7 @@ export function toStoredUser(user: ClickhouseUser): StoredUser {
     projectId: String(user.projectId),
     id: String(user.id),
     initialDeviceId: user.initialDeviceId === undefined ? undefined : String(user.initialDeviceId),
-    // An unset FixedString(2) is returned as two zero bytes by ClickHouse.
-    countryCode: user.countryCode?.replace(/\0/g, '') ?? '',
+    countryCode: normalizeCountryCode(user.countryCode),
     customData: user.customData ?? {},
   };
 }

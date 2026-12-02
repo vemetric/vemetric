@@ -1,3 +1,4 @@
+import { normalizeCountryCode } from '@vemetric/common/countries';
 import { formatClickhouseDate } from '@vemetric/common/date';
 import type { IEventFilter, IFilterConfig, stringOperatorsSchema } from '@vemetric/common/filters';
 import type { FunnelStep } from '@vemetric/common/funnel';
@@ -131,6 +132,8 @@ const mapRowToEvent = (row: Record<string, any>): ClickhouseEvent => {
       (event as any)[key] = keyValue ? JSON.parse(keyValue) : undefined;
     } else if (BIGINT_KEYS.includes(key)) {
       (event as any)[key] = BigInt(keyValue);
+    } else if (key === 'countryCode') {
+      event.countryCode = normalizeCountryCode(keyValue);
     } else {
       (event as any)[key] = keyValue;
     }
@@ -634,7 +637,7 @@ export const clickhouseEvent = {
         firstVisit: Number(row.hasUserRow) === 1 ? mapFirstVisitRow(row) : null,
         identifier: row.identifier as string,
         displayName: row.displayName as string,
-        countryCode: row.countryCode as string,
+        countryCode: normalizeCountryCode(row.countryCode),
         city: row.city as string,
         lastSeenAt: row.maxCreatedAt as string,
         lastEventFiredAt: isSortByEvent ? ((row.lastEventFiredAt as string | null) ?? null) : null,

@@ -1,3 +1,4 @@
+import { normalizeCountryCode } from '@vemetric/common/countries';
 import { clickhouseSession, type SessionRevisionRow } from 'clickhouse';
 import type { ChainableCommander } from 'ioredis';
 import { stateRedis } from './redis';
@@ -42,8 +43,7 @@ async function loadSession(key: string, { knownNew = false } = {}): Promise<{ ra
       userIdentifier: columns.userIdentifier ?? undefined,
       userDisplayName: columns.userDisplayName ?? undefined,
       queryParams: columns.queryParams ? JSON.parse(columns.queryParams) : undefined,
-      // An unset FixedString(2) is returned as two zero bytes by ClickHouse.
-      countryCode: columns.countryCode?.replace(/\0/g, '') ?? '',
+      countryCode: normalizeCountryCode(columns.countryCode),
     };
     state = {
       revision: Number(revision),

@@ -1,5 +1,7 @@
+import type { ClickhouseEvent } from 'clickhouse';
 import { describe, expect, it } from 'vitest';
 import { applyUserOp, MAX_PENDING_UPDATES, type UserOp, type UserState } from '../src/ingestion/user-state';
+import { getUserFirstPageViewData } from '../src/utils/user';
 
 const ids = { projectId: '1', userId: '2' };
 const at = (seconds: number) => `2026-10-05 10:00:${String(seconds).padStart(2, '0')}.000`;
@@ -193,6 +195,27 @@ describe('applyUserOp', () => {
       );
       expect(state.user).toMatchObject({ pathname: '/landing', firstSeenAt: at(0) });
       expect(state.pendingFirstPageView).toBeUndefined();
+    });
+
+    it('keeps create geo when the first page view has an empty or NUL-padded country code', () => {
+      const emptyGeoPageView = {
+        createdAt: at(0),
+        countryCode: '\0\0',
+        city: '',
+        deviceId: BigInt(1),
+        origin: 'https://example.com',
+        pathname: '/landing',
+      } as ClickhouseEvent;
+      const state = run([
+        {
+          type: 'create',
+          create: {
+            ...(create(10) as any).create,
+            firstPageView: getUserFirstPageViewData(emptyGeoPageView),
+          },
+        },
+      ]);
+      expect(state.user).toMatchObject({ countryCode: 'AT', city: 'Vienna', pathname: '/landing' });
     });
   });
 });

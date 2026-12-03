@@ -131,8 +131,8 @@ describe('ingestion comparison scenario', () => {
     redis = new Redis(redisUrl);
     await redis.flushdb();
 
-    for (const table of ['event', 'event_v2', 'user', 'session_v3', 'device_v2']) {
-      await clickhouseClient.command({ query: `TRUNCATE TABLE IF EXISTS ${table}` });
+    for (const table of ['event_v2', 'user', 'session_v3', 'device_v2']) {
+      await clickhouseClient.command({ query: `TRUNCATE TABLE ${table}` });
     }
     await prismaClient.userIdentificationMap.deleteMany({ where: { projectId: PROJECT.projectId } });
     await prismaClient.project.deleteMany({ where: { id: PROJECT.projectId } });
@@ -308,15 +308,7 @@ describe('ingestion comparison scenario', () => {
     vi.useRealTimers();
     // Compare the settled state: reads without FINAL depend on when ClickHouse merges parts in
     // the background, which differs between runs, not between versions.
-    const existing = (await (
-      await clickhouseClient.query({
-        query: `SELECT name FROM system.tables WHERE database = currentDatabase()
-          AND name IN ('event', 'event_v2', 'session_v3', 'device_v2')`,
-        format: 'JSONEachRow',
-      })
-    ).json()) as Array<{ name: string }>;
-    const existingTables = new Set(existing.map((t) => t.name));
-    for (const name of existingTables) {
+    for (const name of ['event_v2', 'session_v3', 'device_v2']) {
       await clickhouseClient.command({ query: `OPTIMIZE TABLE ${name} FINAL` });
     }
 
@@ -324,9 +316,7 @@ describe('ingestion comparison scenario', () => {
     const projectId = BigInt(PROJECT.projectId);
     const events = (await (
       await clickhouseClient.query({
-        query: existingTables.has('event_v2')
-          ? `SELECT * FROM event_v2 FINAL WHERE projectId = ${projectId} ORDER BY createdAt, name`
-          : `SELECT * FROM event FINAL WHERE projectId = ${projectId} AND sign = 1 ORDER BY createdAt, name`,
+        query: `SELECT * FROM event_v2 FINAL WHERE projectId = ${projectId} ORDER BY createdAt, name`,
         format: 'JSONEachRow',
       })
     ).json()) as Array<Record<string, any>>;

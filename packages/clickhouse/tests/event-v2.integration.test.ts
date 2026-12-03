@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { clickhouseClient, clickhouseInsert } from '../src/client';
-import { backfillEvents } from '../src/event-backfill';
+import { clickhouseClient } from '../src/client';
 import { clickhouseDeletion } from '../src/models/deletion';
 import { clickhouseEvent, EXAMPLE_EVENT, type ClickhouseEvent } from '../src/models/event';
 import { clickhouseGlobe } from '../src/models/globe';
@@ -39,14 +38,14 @@ const makeEvent = (overrides: Partial<ClickhouseEvent> & { id: string }): Clickh
   ...overrides,
 });
 
-describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writes and backfill against ClickHouse', () => {
+describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writes and deletes', () => {
   beforeAll(() => {
     if (!process.env.CLICKHOUSE_DB?.startsWith('vm_concurrency_test_')) {
       throw new Error('Use an isolated vm_concurrency_test_* database');
     }
   });
   beforeEach(async () => {
-    for (const table of ['event', 'event_v2', 'session_v3', 'device_v2', 'user']) {
+    for (const table of ['event_v2', 'session_v3', 'device_v2', 'user']) {
       await clickhouseClient.command({ query: `TRUNCATE TABLE ${table}` });
     }
   });
@@ -339,83 +338,4 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
     });
     expect(Number((await rawCount.json<{ count: string }>())[0]?.count ?? -1)).toBe(1);
   }, 30_000);
-
-  it('backfills legacy event partitions into event_v2 idempotently, collapsing sign pairs and handling updates', async () => {
-    const aug = (s: number) => at(s, 2026, 7); // 202608
-    const sep = (s: number) => at(s, 2026, 8); // 202609
-
-    const baseRow = (overrides: Record<string, unknown>) => ({
-      ...EXAMPLE_EVENT,
-      projectId,
-      userId: anon,
-      sessionId: 'S1',
-      deviceId: BigInt(1),
-      name: '$$pageView',
-      isPageView: true,
-      countryCode: 'AT',
-      city: 'Vienna',
-      latitude: null,
-      longitude: null,
-      origin: 'https://example.com',
-      pathname: '/legacy',
-      userIdentifier: '',
-      userDisplayName: '',
-      sign: 1,
-      ...overrides,
-    });
-
-    await clickhouseInsert({
-      table: 'event',
-      values: [
-        // Partition 202608: one cancelled + moved event, one untouched event with NULL lat/lng.
-        baseRow({ id: 'aug-moved', createdAt: aug(10), userId: anon, sign: 1 }),
-        baseRow({ id: 'aug-moved', createdAt: aug(10), userId: anon, sign: -1 }),
-        baseRow({ id: 'aug-moved', createdAt: aug(10), userId: alice, userIdentifier: 'alice', sign: 1 }),
-        baseRow({ id: 'aug-keep', createdAt: aug(20), userId: anon, latitude: null, longitude: null, sign: 1 }),
-        // Partition 202609: a historical retry-before-merge bug left two live owners for the same id;
-        // backfill must deterministically pick the identified owner.
-        baseRow({ id: 'sep-dup', createdAt: sep(10), userId: anon, userIdentifier: '', sign: 1 }),
-        baseRow({ id: 'sep-dup', createdAt: sep(10), userId: alice, userIdentifier: 'alice', sign: 1 }),
-      ],
-    });
-
-    // Requires --writers-stopped unless --before-current-month or --verify-only.
-    await expect(backfillEvents(clickhouseClient, { writersStopped: false })).rejects.toThrow('--writers-stopped');
-
-    // Online pre-backfill of 202608 only.
-    const pre = await backfillEvents(clickhouseClient, {
-      writersStopped: false,
-      beforeCurrentMonth: true,
-      partitions: ['202608'],
-    });
-    expect(pre).toEqual({ partitionsProcessed: ['202608'], partitionsSkipped: [] });
-
-    // Simulate a merge occurring in legacy `event` on 202608 AFTER online pre-backfill ran!
-    await clickhouseInsert({
-      table: 'event',
-      values: [
-        baseRow({ id: 'aug-keep', createdAt: aug(20), userId: anon, sign: -1 }),
-        baseRow({ id: 'aug-keep', createdAt: aug(20), userId: alice, userIdentifier: 'alice', sign: 1 }),
-      ],
-    });
-
-    // Final cutover pass with writersStopped: picks up the updated 202608 row (revision 2) AND copies 202609.
-    const cutover = await backfillEvents(clickhouseClient, { writersStopped: true });
-    expect(cutover).toEqual({ partitionsProcessed: ['202608', '202609'], partitionsSkipped: [] });
-
-    // Idempotent re-run skips every partition immediately.
-    const rerun = await backfillEvents(clickhouseClient, { writersStopped: true });
-    expect(rerun).toEqual({ partitionsProcessed: [], partitionsSkipped: ['202608', '202609'] });
-
-    // Verify final state in event_v2: all 3 events belong to alice, anon has 0, NULL lat/lng preserved.
-    expect(await clickhouseEvent.findByUserId(projectId, anon)).toEqual([]);
-    const aliceEvents = (await clickhouseEvent.findByUserId(projectId, alice)).sort((a, b) =>
-      a.id.localeCompare(b.id),
-    );
-    expect(aliceEvents.map((e) => [e.id, e.userIdentifier, e.latitude])).toEqual([
-      ['aug-keep', 'alice', null],
-      ['aug-moved', 'alice', null],
-      ['sep-dup', 'alice', null],
-    ]);
-  });
 });

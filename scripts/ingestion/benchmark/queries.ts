@@ -8,7 +8,6 @@
  *
  *   bun run benchmark -- [--sessions 3000000] [--months 3] [--base main] [--runs 3]
  */
-import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { compareDashboardQueries, formatComparison, loadModels } from '../lib/dashboard-queries';
 import { checkoutFor, clickhouseCommand, clickhouseQuery, recreateDatabases, repoRoot } from '../lib/services';
@@ -64,13 +63,14 @@ async function generate() {
     DB,
   );
   await clickhouseCommand(
-    `INSERT INTO event (sign, projectId, userId, sessionId, id, name, createdAt, isPageView, countryCode, city, latitude, longitude, clientName, osName, deviceType, clientType, referrer, referrerType, origin, pathname, utmSource, userIdentifier, userDisplayName, customData)
-     SELECT 1, projectId, userId, id, toString(cityHash64('e', number, k)), if(k < 3, '$$pageView', 'signup'),
+    `INSERT INTO event_v2 (projectId, userId, sessionId, id, name, createdAt, isPageView, countryCode, city, latitude, longitude, clientName, osName, deviceType, clientType, referrer, referrerType, origin, pathname, utmSource, userIdentifier, userDisplayName, customData, revision)
+     SELECT projectId, userId, id, toString(cityHash64('e', number, k)), if(k < 3, '$$pageView', 'signup'),
        startedAt + toIntervalSecond(k * 20), k < 3, countryCode, city, 48.2 + (number % 10) * 0.1, 16.3 + (number % 10) * 0.1,
        'Chrome', 'macOS', 'desktop', 'browser', referrer, referrerType, origin, pathname, utmSource,
        if((number % ${users}) % 10 = 0, concat('user-', toString(number % ${users})), ''),
        if((number % ${users}) % 10 = 0, 'User', ''),
-       if(k < 3, '{}', '{"plan":"pro"}')
+       if(k < 3, '{}', '{"plan":"pro"}'),
+       1
      FROM (SELECT ${sessionColumns('number')}, number FROM numbers(${sessions})) ARRAY JOIN range(1 + number % 5) AS k`,
     DB,
   );
@@ -92,13 +92,6 @@ async function generate() {
   );
   console.log(`  data: ${Math.round((performance.now() - started) / 1000)}s`);
 
-  process.env.CLICKHOUSE_DB = DB;
-  const { clickhouseClient } = await import(join(repoRoot, 'packages/clickhouse/src/client.ts'));
-  const { backfillEvents } = await import(join(repoRoot, 'packages/clickhouse/src/event-backfill.ts'));
-  const backfillStarted = performance.now();
-  await backfillEvents(clickhouseClient, { writersStopped: true });
-  console.log(`  event backfill incl. verification: ${Math.round((performance.now() - backfillStarted) / 1000)}s`);
-
   // Live sessions of the last week carry unmerged revisions.
   await clickhouseCommand(
     `INSERT INTO session_v3 SELECT * REPLACE (revision + k AS revision, endedAt + toIntervalSecond(k * 10) AS endedAt, duration + k * 10 AS duration)
@@ -110,18 +103,6 @@ async function generate() {
     `INSERT INTO event_v2
      SELECT * REPLACE (cityHash64('merged', userId) AS userId, concat('m-', sessionId) AS sessionId, revision + 1 AS revision)
      FROM event_v2 WHERE createdAt >= now() - INTERVAL 7 DAY AND cityHash64(id) % 10 = 0`,
-    DB,
-  );
-  await clickhouseCommand(
-    `INSERT INTO event
-     SELECT -1 AS sign, * EXCEPT (sign)
-     FROM event WHERE sign = 1 AND createdAt >= now() - INTERVAL 7 DAY AND cityHash64(id) % 10 = 0`,
-    DB,
-  );
-  await clickhouseCommand(
-    `INSERT INTO event
-     SELECT 1 AS sign, * EXCEPT (sign) REPLACE (cityHash64('merged', userId) AS userId, concat('m-', sessionId) AS sessionId)
-     FROM event WHERE sign = 1 AND createdAt >= now() - INTERVAL 7 DAY AND cityHash64(id) % 10 = 0`,
     DB,
   );
 }

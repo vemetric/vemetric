@@ -15,7 +15,7 @@
 //   bun --env-file=../../.env run src/migrations/backfill-referrer-types.ts --table=session_v3 --partition=202406 --execute
 //   bun --env-file=../../.env run src/migrations/backfill-referrer-types.ts --table=session_v3 --execute
 //
-// Order: session_v3, event, user (user only after event is done: new users copy their first pageview from event),
+// Order: session_v3, event_v2, user (user only after event_v2 is done: new users copy their first pageview from event_v2),
 // then pirsch. `--execute` runs one table and waits until its mutation is done.
 import type { ClickHouseClient } from '@clickhouse/client-web';
 import { createClient } from '@clickhouse/client-web';

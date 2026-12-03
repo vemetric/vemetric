@@ -1,5 +1,4 @@
 export * from './client';
-export * from './event-backfill';
 export * from './models/deletion';
 export * from './models/device';
 export * from './models/event';

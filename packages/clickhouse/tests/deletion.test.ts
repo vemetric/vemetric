@@ -10,7 +10,6 @@ type TableColumns = { table: string; columns: string[] };
 // The database as the deletion table list expects it.
 const SCHEMA: TableColumns[] = [
   { table: '_migrations', columns: ['version', 'checksum'] },
-  { table: 'event', columns: ['projectId', 'userId', 'createdAt'] },
   { table: 'event_v2', columns: ['projectId', 'userId', 'createdAt'] },
   { table: 'session_v3', columns: ['projectId', 'userId', 'startedAt'] },
   { table: 'device_v2', columns: ['projectId', 'userId', 'id', 'createdAt'] },
@@ -42,7 +41,7 @@ describe('clickhouseDeletion', () => {
   });
 
   it('deletes projects from every listed table, waiting while ClickHouse retries a failed mutation', async () => {
-    const failing = { table: 'event', mutation_id: 'mutation_1.txt', latest_fail_reason: 'Memory limit exceeded' };
+    const failing = { table: 'event_v2', mutation_id: 'mutation_1.txt', latest_fail_reason: 'Memory limit exceeded' };
     mockQueries([[failing], [{ ...failing, latest_fail_reason: '' }], []]);
 
     const done = clickhouseDeletion.deleteProjects(['1', '2'], 60_000);
@@ -50,7 +49,6 @@ describe('clickhouseDeletion', () => {
 
     await expect(done).resolves.toBeUndefined();
     expect(commands()).toEqual([
-      'DELETE FROM `event` WHERE projectId IN (1, 2)',
       'DELETE FROM `event_v2` WHERE projectId IN (1, 2)',
       'DELETE FROM `session_v3` WHERE projectId IN (1, 2)',
       'DELETE FROM `device_v2` WHERE projectId IN (1, 2)',
@@ -65,7 +63,6 @@ describe('clickhouseDeletion', () => {
 
     expect(commands()).toEqual([
       "DELETE FROM `event_v2` WHERE projectId = 5 AND (createdAt, id) IN ((toDateTime64('2026-11-20 10:00:00.123', 3, 'UTC'), 'evt-1'))",
-      'DELETE FROM `event` WHERE (projectId = 5 AND userId IN (10, 11))',
       'DELETE FROM `event_v2` WHERE (projectId = 5 AND userId IN (10, 11))',
       'DELETE FROM `session_v3` WHERE (projectId = 5 AND userId IN (10, 11))',
       'DELETE FROM `device_v2` WHERE (projectId = 5 AND userId IN (10, 11))',
@@ -79,7 +76,6 @@ describe('clickhouseDeletion', () => {
     await clickhouseDeletion.deleteUsers([{ projectId: '5', userIds: ['10'] }], 60_000);
 
     expect(commands()).toEqual([
-      'DELETE FROM `event` WHERE (projectId = 5 AND userId IN (10))',
       'DELETE FROM `event_v2` WHERE (projectId = 5 AND userId IN (10))',
       'DELETE FROM `session_v3` WHERE (projectId = 5 AND userId IN (10))',
       'DELETE FROM `device_v2` WHERE (projectId = 5 AND userId IN (10))',
@@ -92,7 +88,7 @@ describe('clickhouseDeletion', () => {
       createdAt: '2026-11-20 10:00:00.000',
       id: `evt-${i}`,
     }));
-    // 55 key-chunk statements (500 keys each) + 5 standard table statements = 60 statements -> 2 waves (50 + 10)
+    // 55 key-chunk statements (500 keys each) + 4 standard table statements = 59 statements -> 2 waves (50 + 9)
     const answers: unknown[][] = [
       SCHEMA,
       manyMovedKeys,
@@ -107,7 +103,7 @@ describe('clickhouseDeletion', () => {
 
     await clickhouseDeletion.deleteUsers([{ projectId: '5', userIds: ['10'] }], 60_000);
 
-    expect(commands()).toHaveLength(60);
+    expect(commands()).toHaveLength(59);
     const mutationPolls = vi
       .mocked(clickhouseClient.query)
       .mock.calls.filter(([params]) => params.query.includes('FROM system.mutations'));
@@ -132,7 +128,6 @@ describe('clickhouseDeletion', () => {
     expect(commands()).toEqual([
       "DELETE FROM `event_v2` WHERE projectId = 5 AND (createdAt, id) IN ((toDateTime64('2026-11-20 12:00:00.000', 3, 'UTC'), 'evt-before'))",
       "DELETE FROM `event_v2` WHERE projectId = 6 AND (createdAt, id) IN ((toDateTime64('2026-11-20 14:00:00.000', 3, 'UTC'), 'evt-other'))",
-      `DELETE FROM \`event\` WHERE (projectId = 5 AND userId IN (10) AND createdAt < ${before}) OR (projectId = 6 AND userId IN (20, 21))`,
       `DELETE FROM \`event_v2\` WHERE (projectId = 5 AND userId IN (10) AND createdAt < ${before}) OR (projectId = 6 AND userId IN (20, 21))`,
       `DELETE FROM \`session_v3\` WHERE (projectId = 5 AND userId IN (10) AND startedAt < ${before}) OR (projectId = 6 AND userId IN (20, 21))`,
       `DELETE FROM \`device_v2\` WHERE (projectId = 5 AND userId IN (10) AND createdAt < ${before}) OR (projectId = 6 AND userId IN (20, 21))`,
@@ -152,7 +147,7 @@ describe('clickhouseDeletion', () => {
       60_000,
     );
 
-    const eventStatements = commands().filter((sql) => sql.startsWith('DELETE FROM `event`'));
+    const eventStatements = commands().filter((sql) => sql.startsWith('DELETE FROM `event_v2`'));
     expect(eventStatements.map((sql) => sql.split(', ').length + (sql.match(/\) OR \(/g)?.length ?? 0))).toEqual([
       500, 450,
     ]);
@@ -167,18 +162,18 @@ describe('clickhouseDeletion', () => {
   });
 
   it('kills its unfinished mutations at the deadline and reports the last failure', async () => {
-    const stuck = { table: 'event', mutation_id: 'mutation_7.txt', latest_fail_reason: 'Too many parts' };
+    const stuck = { table: 'event_v2', mutation_id: 'mutation_7.txt', latest_fail_reason: 'Too many parts' };
     mockQueries(Array.from({ length: 10 }, () => [stuck]));
 
     const done = clickhouseDeletion.deleteProjects(['1'], 12_000);
     const assertion = expect(done).rejects.toThrow(
-      'Mutations not done after 12s, killed: event mutation_7.txt. Last failure: event: Too many parts',
+      'Mutations not done after 12s, killed: event_v2 mutation_7.txt. Last failure: event_v2: Too many parts',
     );
     await vi.runAllTimersAsync();
     await assertion;
 
     expect(commands()).toContain(
-      "KILL MUTATION WHERE database = currentDatabase() AND (table, mutation_id) IN (('event', 'mutation_7.txt'))",
+      "KILL MUTATION WHERE database = currentDatabase() AND (table, mutation_id) IN (('event_v2', 'mutation_7.txt'))",
     );
   });
 

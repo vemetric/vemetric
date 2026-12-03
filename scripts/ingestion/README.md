@@ -15,7 +15,7 @@ docker compose up -d postgres clickhouse
 docker compose --profile test up -d redis-test
 ```
 
-The code versions you run or compare need the `session_v3` and `device_v2` tables (migration 15 or later).
+The code versions you run or compare need the `session_v3`, `device_v2` and `event_v2` tables (migration 18 or later).
 
 Set `INGESTION_TOOLS_REDIS_URL` to use a different disposable Redis (default `redis://localhost:16389`). Telemetry export (`AXIOM_TOKEN`) is disabled for all processes the tools start.
 
@@ -49,7 +49,7 @@ bun run --cwd scripts/ingestion loadtest -- --rate 1000 --duration 60 --workers 
 
 The remaining traffic comes from returning visitors with five pageviews each, at most one per second, plus a page leave. Every five seconds the tool prints the accepted rate, the backlog per queue, pending session snapshots and Redis memory. At the end it prints a report and writes it with all samples and the process logs to a directory under `~/.cache/vemetric-ingestion-tools`.
 
-The report checks that the stored data matches what was sent: every accepted pageview is an event, every anonymous identity is one user with one device and one session, and with `--identify` every event of a visitor who logged in belongs to an identified user, one per identifier. Events of one user in the same millisecond collapse into one row of the event table, and logins from a second device put two devices' events on one user, so `--identify` runs can come out a few events short. The command exits with 1 if the backlog did not drain, requests failed or the data does not match.
+The report checks that the stored data matches what was sent: every accepted pageview is an event, every anonymous identity is one user with one device and one session, and with `--identify` every event of a visitor who logged in belongs to an identified user, one per identifier. The command exits with 1 if the backlog did not drain, requests failed or the data does not match.
 
 Everything runs on one machine, so the hub, the workers, Redis and ClickHouse compete for the same CPU. Use the numbers to compare versions and worker counts with each other, not as production capacity.
 

@@ -23,7 +23,7 @@ import { EmptyState, ErrorState } from '@/components/ui/empty-state';
 import { toaster } from '@/components/ui/toaster';
 import { trpc, type OauthConnectionItem } from '@/utils/trpc';
 
-/** The apps (e.g. AI assistants like Claude) the user connected to Vemetric via OAuth. */
+/** The apps (e.g. AI agents like Claude) the user connected to Vemetric via OAuth. */
 export const AccountConnectedAppsTab = () => {
   const { data, error, isLoading } = trpc.oauth.listConnections.useQuery();
   const [connectionToEdit, setConnectionToEdit] = useState<OauthConnectionItem | null>(null);
@@ -46,8 +46,8 @@ export const AccountConnectedAppsTab = () => {
   return (
     <Flex flexDir="column" gap={4} p={4}>
       <Text fontSize="sm" color="fg.muted">
-        Apps you connected to Vemetric, like AI assistants that answer questions about your analytics. They have
-        read-only access to the organizations and projects you shared with them.
+        Apps you connected to Vemetric, like AI agents that answer questions about your analytics. They have read-only
+        access to the organizations and projects you shared with them.
       </Text>
 
       {data.connections.length === 0 ? (

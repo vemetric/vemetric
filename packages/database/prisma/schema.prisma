@@ -415,7 +415,7 @@ model ApiKeyProject {
   @@map("api_key_project")
 }
 
-/// The organizations and projects a user gave an OAuth client (e.g. an AI assistant) access to.
+/// The organizations and projects a user gave an OAuth client (e.g. an AI agent) access to.
 /// `allOrganizations` covers all current and future organizations of the user. Otherwise
 /// `organizations` lists organizations with all their current and future projects, and
 /// `projects` individual projects. Access never exceeds the user's own project access.

@@ -42,6 +42,7 @@ export const dbOrganization = {
           },
         },
       },
+      orderBy: [{ createdAt: 'asc' }, { organizationId: 'asc' }],
     }),
 
   getOrganizationUsersWithDetails: (organizationId: string) =>

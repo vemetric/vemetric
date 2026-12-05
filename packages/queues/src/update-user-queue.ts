@@ -1,13 +1,8 @@
+import { optionalField } from '@vemetric/common/zod';
 import { Queue } from 'bullmq';
 import { z } from 'zod';
 import { updateUserQueueName } from './queue-names';
 import { defaultQueueConnection } from './queue-utils';
-
-const optionalField = <T extends z.ZodType>(schema: T) =>
-  schema
-    .nullable()
-    .transform((value) => value ?? undefined)
-    .optional();
 
 export const updateUserDataModel = z.object({
   set: optionalField(z.record(z.string(), z.any())),

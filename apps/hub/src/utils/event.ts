@@ -2,11 +2,12 @@ import { formatClickhouseDate } from '@vemetric/common/date';
 import { EventNames } from '@vemetric/common/event';
 import { generateEventId } from '@vemetric/common/id';
 import { getNormalizedDomain } from '@vemetric/common/url';
+import { optionalField } from '@vemetric/common/zod';
 import { createDeviceQueue, deviceJobDeduplicationId } from '@vemetric/queues/create-device-queue';
 import { eventQueue } from '@vemetric/queues/event-queue';
 import { addToQueue } from '@vemetric/queues/queue-utils';
 import { sessionQueue } from '@vemetric/queues/session-queue';
-import { updateUserQueue } from '@vemetric/queues/update-user-queue';
+import { updateUserDataModel, updateUserQueue } from '@vemetric/queues/update-user-queue';
 import { generateUserId } from 'database';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
@@ -14,7 +15,6 @@ import type { HonoContext } from '../types';
 import { setUserIdCookie } from './cookie';
 import { getDeviceHeadersFingerprint, sanitizeHeaders } from './headers';
 import { getUserIdFromRequest } from './request';
-import { optionalField } from './schema';
 import { getOrCreateSessionId } from './session';
 
 // Kept short: under floods of unique identities every key lives for the full window in Redis.
@@ -27,13 +27,7 @@ export const eventSchema = z.object({
   identifier: optionalField(z.string()),
   displayName: optionalField(z.string()),
   customData: optionalField(z.record(z.string(), z.any())),
-  userData: optionalField(
-    z.object({
-      set: optionalField(z.record(z.string(), z.any())),
-      setOnce: optionalField(z.record(z.string(), z.any())),
-      unset: optionalField(z.array(z.string())),
-    }),
-  ),
+  userData: optionalField(updateUserDataModel),
 });
 export type EventSchema = z.infer<typeof eventSchema>;
 

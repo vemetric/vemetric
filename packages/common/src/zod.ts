@@ -1,8 +1,8 @@
 import type { z } from 'zod';
 
 /**
- * Accepts `null` or `undefined` for optional request fields and normalizes `null` to `undefined`
- * so callers passing nullable values (e.g. `avatarUrl: null`) aren't rejected with 400.
+ * Accepts `null` or `undefined` for optional fields and normalizes `null` to `undefined`
+ * so callers passing nullable values (e.g. `avatarUrl: null`) aren't rejected.
  */
 export function optionalField<T extends z.ZodType>(schema: T) {
   return schema

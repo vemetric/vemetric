@@ -1,6 +1,7 @@
 import { formatClickhouseDate } from '@vemetric/common/date';
 import { EMPTY_GEO_DATA, getGeoDataFromIp } from '@vemetric/common/geo';
 import { getClientIp } from '@vemetric/common/request-ip';
+import { optionalField } from '@vemetric/common/zod';
 import { addToQueue } from '@vemetric/queues/queue-utils';
 import { updateUserDataModel, updateUserQueue } from '@vemetric/queues/update-user-queue';
 import { generateUserId } from 'database';
@@ -18,7 +19,6 @@ import { logger } from './utils/logger';
 import { handlePageLeave } from './utils/page-leave';
 import { getProjectByToken } from './utils/project';
 import { getHashedUserId, getUserIdFromRequest, isPrefetchRequest } from './utils/request';
-import { optionalField } from './utils/schema';
 import { getSessionId, hasActiveSession } from './utils/session';
 import { identifySchema, identifyUser } from './utils/user';
 

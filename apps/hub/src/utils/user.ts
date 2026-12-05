@@ -1,4 +1,5 @@
 import { formatClickhouseDate } from '@vemetric/common/date';
+import { optionalField } from '@vemetric/common/zod';
 import { createUserQueue } from '@vemetric/queues/create-user-queue';
 import { enrichUserQueue } from '@vemetric/queues/enrich-user-queue';
 import { mergeUserJobOptions, mergeUserQueue } from '@vemetric/queues/merge-user-queue';
@@ -8,7 +9,6 @@ import { generateUserId, dbUserIdentificationMap } from 'database';
 import { z } from 'zod';
 import { setUserIdCookie } from './cookie';
 import { logger } from './logger';
-import { optionalField } from './schema';
 import { continueSession } from './session';
 import type { HonoContext } from '../types';
 

@@ -3,10 +3,16 @@ import { z } from 'zod';
 import { updateUserQueueName } from './queue-names';
 import { defaultQueueConnection } from './queue-utils';
 
+const optionalField = <T extends z.ZodType>(schema: T) =>
+  schema
+    .nullable()
+    .transform((value) => value ?? undefined)
+    .optional();
+
 export const updateUserDataModel = z.object({
-  set: z.record(z.string(), z.any()).optional(),
-  setOnce: z.record(z.string(), z.any()).optional(),
-  unset: z.array(z.string()).optional(),
+  set: optionalField(z.record(z.string(), z.any())),
+  setOnce: optionalField(z.record(z.string(), z.any())),
+  unset: optionalField(z.array(z.string())),
 });
 export type UpdateUserDataModel = z.infer<typeof updateUserDataModel>;
 

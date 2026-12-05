@@ -14,6 +14,7 @@ import type { HonoContext } from '../types';
 import { setUserIdCookie } from './cookie';
 import { getDeviceHeadersFingerprint, sanitizeHeaders } from './headers';
 import { getUserIdFromRequest } from './request';
+import { optionalField } from './schema';
 import { getOrCreateSessionId } from './session';
 
 // Kept short: under floods of unique identities every key lives for the full window in Redis.
@@ -21,18 +22,18 @@ const DEVICE_JOB_DEDUPLICATION_MS = 2 * 60 * 1000;
 
 export const eventSchema = z.object({
   name: z.string().min(1),
-  url: z.url().optional(),
-  contextId: z.string().optional(),
-  identifier: z.string().optional(),
-  displayName: z.string().optional(),
-  customData: z.record(z.string(), z.any()).optional(),
-  userData: z
-    .object({
-      set: z.record(z.string(), z.any()).optional(),
-      setOnce: z.record(z.string(), z.any()).optional(),
-      unset: z.array(z.string()).optional(),
-    })
-    .optional(),
+  url: optionalField(z.url()),
+  contextId: optionalField(z.string()),
+  identifier: optionalField(z.string()),
+  displayName: optionalField(z.string()),
+  customData: optionalField(z.record(z.string(), z.any())),
+  userData: optionalField(
+    z.object({
+      set: optionalField(z.record(z.string(), z.any())),
+      setOnce: optionalField(z.record(z.string(), z.any())),
+      unset: optionalField(z.array(z.string())),
+    }),
+  ),
 });
 export type EventSchema = z.infer<typeof eventSchema>;
 

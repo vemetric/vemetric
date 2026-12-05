@@ -51,7 +51,7 @@ export async function getUserIdFromRequest(context: HonoContext, useBodyIdentifi
         {
           identifier: userIdentifier,
           displayName: typeof bodyData.displayName === 'string' ? bodyData.displayName : undefined,
-          data: bodyData.userData,
+          data: bodyData.userData ?? undefined,
         },
         projectId,
         null,

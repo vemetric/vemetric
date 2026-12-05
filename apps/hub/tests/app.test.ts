@@ -3,11 +3,20 @@ import { app } from '../src/app';
 import { logger } from '../src/utils/logger';
 
 const mocks = vi.hoisted(() => ({
+  addToQueue: vi.fn(),
   getProjectByToken: vi.fn(),
+  getHashedUserId: vi.fn(),
+  getUserIdFromRequest: vi.fn(),
+  hasActiveSession: vi.fn(),
+  getSessionId: vi.fn(),
+  identifyUser: vi.fn(),
   trackEvent: vi.fn(),
   handlePageLeave: vi.fn(),
 }));
 
+vi.mock('bullmq', () => ({
+  Queue: vi.fn(),
+}));
 vi.mock('@vemetric/common/geo', () => ({
   EMPTY_GEO_DATA: { countryCode: '', city: '', latitude: null, longitude: null },
   getGeoDataFromIp: vi.fn().mockResolvedValue({ countryCode: 'AT', city: 'Vienna', latitude: null, longitude: null }),
@@ -15,14 +24,10 @@ vi.mock('@vemetric/common/geo', () => ({
 vi.mock('@vemetric/common/request-ip', () => ({
   getClientIp: vi.fn().mockReturnValue('1.2.3.4'),
 }));
-vi.mock('@vemetric/queues/queue-utils', () => ({ addToQueue: vi.fn(), defaultQueueConnection: {} }));
+vi.mock('@vemetric/queues/queue-utils', () => ({ addToQueue: mocks.addToQueue, defaultQueueConnection: {} }));
 vi.mock('@vemetric/queues/create-device-queue', () => ({ createDeviceQueue: {}, deviceJobDeduplicationId: vi.fn() }));
 vi.mock('@vemetric/queues/event-queue', () => ({ eventQueue: {} }));
 vi.mock('@vemetric/queues/session-queue', () => ({ sessionQueue: {} }));
-vi.mock('@vemetric/queues/update-user-queue', () => ({
-  updateUserDataModel: { optional: () => ({}) },
-  updateUserQueue: {},
-}));
 vi.mock('database', () => ({ generateUserId: vi.fn(() => BigInt(1)) }));
 vi.mock('../src/utils/bots', () => ({ isBot: vi.fn().mockReturnValue(false) }));
 vi.mock('../src/utils/cookie', () => ({
@@ -32,6 +37,29 @@ vi.mock('../src/utils/cookie', () => ({
 }));
 vi.mock('../src/utils/project', () => ({ getProjectByToken: mocks.getProjectByToken }));
 vi.mock('../src/utils/page-leave', () => ({ handlePageLeave: mocks.handlePageLeave }));
+vi.mock('../src/utils/request', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    getHashedUserId: mocks.getHashedUserId,
+    getUserIdFromRequest: mocks.getUserIdFromRequest,
+  };
+});
+vi.mock('../src/utils/session', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    hasActiveSession: mocks.hasActiveSession,
+    getSessionId: mocks.getSessionId,
+  };
+});
+vi.mock('../src/utils/user', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    identifyUser: mocks.identifyUser,
+  };
+});
 vi.mock('../src/utils/event', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
@@ -43,7 +71,13 @@ vi.mock('../src/utils/event', async (importOriginal) => {
 describe('hub beacon endpoints', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.addToQueue.mockResolvedValue(undefined);
     mocks.getProjectByToken.mockResolvedValue({ id: '42', domain: 'example.com', token: 'test-token' });
+    mocks.getHashedUserId.mockResolvedValue(BigInt(10));
+    mocks.getUserIdFromRequest.mockResolvedValue(BigInt(20));
+    mocks.hasActiveSession.mockResolvedValue(true);
+    mocks.getSessionId.mockResolvedValue(null);
+    mocks.identifyUser.mockResolvedValue(BigInt(20));
     mocks.trackEvent.mockResolvedValue(undefined);
     mocks.handlePageLeave.mockImplementation((c) => c.text('', 200));
   });
@@ -179,5 +213,202 @@ describe('hub beacon endpoints', () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it('accepts null optional fields on POST /i and normalizes them to undefined', async () => {
+    const res = await app.fetch(
+      new Request('http://localhost/i', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Token: 'test-token',
+        },
+        body: JSON.stringify({
+          identifier: 'user-1',
+          displayName: null,
+          avatarUrl: null,
+          data: { set: { plan: 'pro' }, setOnce: null, unset: null },
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mocks.identifyUser).toHaveBeenCalledWith(
+      expect.anything(),
+      {
+        identifier: 'user-1',
+        displayName: undefined,
+        avatarUrl: undefined,
+        data: { set: { plan: 'pro' }, setOnce: undefined, unset: undefined },
+      },
+      BigInt(42),
+      BigInt(20),
+      null,
+    );
+  });
+
+  it('accepts data: null on POST /i while still rejecting invalid field types', async () => {
+    const valid = await app.fetch(
+      new Request('http://localhost/i', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Token: 'test-token',
+        },
+        body: JSON.stringify({
+          identifier: 'user-2',
+          displayName: 'Leo',
+          avatarUrl: null,
+          data: null,
+        }),
+      }),
+    );
+    expect(valid.status).toBe(200);
+    expect(mocks.identifyUser).toHaveBeenCalledWith(
+      expect.anything(),
+      {
+        identifier: 'user-2',
+        displayName: 'Leo',
+        avatarUrl: undefined,
+        data: undefined,
+      },
+      BigInt(42),
+      BigInt(20),
+      null,
+    );
+
+    const invalidType = await app.fetch(
+      new Request('http://localhost/i', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Token: 'test-token',
+        },
+        body: JSON.stringify({
+          identifier: 'user-2',
+          avatarUrl: 123,
+        }),
+      }),
+    );
+    expect(invalidType.status).toBe(400);
+
+    const nullIdentifier = await app.fetch(
+      new Request('http://localhost/i', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Token: 'test-token',
+        },
+        body: JSON.stringify({
+          identifier: null,
+        }),
+      }),
+    );
+    expect(nullIdentifier.status).toBe(400);
+  });
+
+  it('accepts null optional fields on POST /u and preserves empty string avatarUrl', async () => {
+    const withNulls = await app.fetch(
+      new Request('http://localhost/u', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Token: 'test-token',
+        },
+        body: JSON.stringify({
+          displayName: null,
+          avatarUrl: null,
+          data: { set: { plan: 'pro' }, setOnce: null, unset: null },
+        }),
+      }),
+    );
+
+    expect(withNulls.status).toBe(200);
+    expect(mocks.addToQueue).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        projectId: '42',
+        userId: '20',
+        displayName: undefined,
+        avatarUrl: undefined,
+        data: { set: { plan: 'pro' }, setOnce: undefined, unset: undefined },
+      }),
+      { delay: 2000 },
+    );
+
+    mocks.addToQueue.mockClear();
+
+    const clearAvatar = await app.fetch(
+      new Request('http://localhost/u', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Token: 'test-token',
+        },
+        body: JSON.stringify({
+          avatarUrl: '',
+        }),
+      }),
+    );
+
+    expect(clearAvatar.status).toBe(200);
+    expect(mocks.addToQueue).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        avatarUrl: '',
+      }),
+      { delay: 2000 },
+    );
+  });
+
+  it('accepts null optional fields on POST /e and still requires url for $$pageView', async () => {
+    const customEvent = await app.fetch(
+      new Request('http://localhost/e', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Token: 'test-token',
+        },
+        body: JSON.stringify({
+          name: 'SignedUp',
+          url: null,
+          contextId: null,
+          identifier: null,
+          displayName: null,
+          customData: null,
+          userData: null,
+        }),
+      }),
+    );
+
+    expect(customEvent.status).toBe(200);
+    expect(mocks.trackEvent).toHaveBeenCalledWith(expect.anything(), {
+      name: 'SignedUp',
+      url: undefined,
+      contextId: undefined,
+      identifier: undefined,
+      displayName: undefined,
+      customData: undefined,
+      userData: undefined,
+    });
+
+    mocks.trackEvent.mockClear();
+
+    const pageViewWithNullUrl = await app.fetch(
+      new Request('http://localhost/e', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Token: 'test-token',
+        },
+        body: JSON.stringify({
+          name: '$$pageView',
+          url: null,
+        }),
+      }),
+    );
+
+    expect(pageViewWithNullUrl.status).toBe(400);
+    expect(mocks.trackEvent).not.toHaveBeenCalled();
   });
 });

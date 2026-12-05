@@ -8,6 +8,7 @@ import { generateUserId, dbUserIdentificationMap } from 'database';
 import { z } from 'zod';
 import { setUserIdCookie } from './cookie';
 import { logger } from './logger';
+import { optionalField } from './schema';
 import { continueSession } from './session';
 import type { HonoContext } from '../types';
 
@@ -25,9 +26,9 @@ const MERGE_DELAY_MS = 6000;
 
 export const identifySchema = z.object({
   identifier: z.string().min(1),
-  displayName: z.string().optional(),
-  avatarUrl: z.string().optional(),
-  data: updateUserDataModel.optional(),
+  displayName: optionalField(z.string()),
+  avatarUrl: optionalField(z.string()),
+  data: optionalField(updateUserDataModel),
 });
 export type IdentifySchema = z.infer<typeof identifySchema>;
 

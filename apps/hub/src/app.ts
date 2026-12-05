@@ -18,6 +18,7 @@ import { logger } from './utils/logger';
 import { handlePageLeave } from './utils/page-leave';
 import { getProjectByToken } from './utils/project';
 import { getHashedUserId, getUserIdFromRequest, isPrefetchRequest } from './utils/request';
+import { optionalField } from './utils/schema';
 import { getSessionId, hasActiveSession } from './utils/session';
 import { identifySchema, identifyUser } from './utils/user';
 
@@ -194,9 +195,9 @@ app.post(
 );
 
 const updateUserDataSchema = z.object({
-  data: updateUserDataModel.optional(),
-  displayName: z.string().optional(),
-  avatarUrl: z.string().optional(),
+  data: optionalField(updateUserDataModel),
+  displayName: optionalField(z.string()),
+  avatarUrl: optionalField(z.string()),
 });
 
 app.post(

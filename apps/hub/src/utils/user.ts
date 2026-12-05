@@ -1,4 +1,5 @@
 import { formatClickhouseDate } from '@vemetric/common/date';
+import { optionalField } from '@vemetric/common/zod';
 import { createUserQueue } from '@vemetric/queues/create-user-queue';
 import { enrichUserQueue } from '@vemetric/queues/enrich-user-queue';
 import { mergeUserJobOptions, mergeUserQueue } from '@vemetric/queues/merge-user-queue';
@@ -25,9 +26,9 @@ const MERGE_DELAY_MS = 6000;
 
 export const identifySchema = z.object({
   identifier: z.string().min(1),
-  displayName: z.string().optional(),
-  avatarUrl: z.string().optional(),
-  data: updateUserDataModel.optional(),
+  displayName: optionalField(z.string()),
+  avatarUrl: optionalField(z.string()),
+  data: optionalField(updateUserDataModel),
 });
 export type IdentifySchema = z.infer<typeof identifySchema>;
 

@@ -1,6 +1,7 @@
 import { formatClickhouseDate } from '@vemetric/common/date';
 import { EMPTY_GEO_DATA, getGeoDataFromIp } from '@vemetric/common/geo';
 import { getClientIp } from '@vemetric/common/request-ip';
+import { optionalField } from '@vemetric/common/zod';
 import { addToQueue } from '@vemetric/queues/queue-utils';
 import { updateUserDataModel, updateUserQueue } from '@vemetric/queues/update-user-queue';
 import { generateUserId } from 'database';
@@ -194,9 +195,9 @@ app.post(
 );
 
 const updateUserDataSchema = z.object({
-  data: updateUserDataModel.optional(),
-  displayName: z.string().optional(),
-  avatarUrl: z.string().optional(),
+  data: optionalField(updateUserDataModel),
+  displayName: optionalField(z.string()),
+  avatarUrl: optionalField(z.string()),
 });
 
 app.post(

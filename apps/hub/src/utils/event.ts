@@ -2,11 +2,12 @@ import { formatClickhouseDate } from '@vemetric/common/date';
 import { EventNames } from '@vemetric/common/event';
 import { generateEventId } from '@vemetric/common/id';
 import { getNormalizedDomain } from '@vemetric/common/url';
+import { optionalField } from '@vemetric/common/zod';
 import { createDeviceQueue, deviceJobDeduplicationId } from '@vemetric/queues/create-device-queue';
 import { eventQueue } from '@vemetric/queues/event-queue';
 import { addToQueue } from '@vemetric/queues/queue-utils';
 import { sessionQueue } from '@vemetric/queues/session-queue';
-import { updateUserQueue } from '@vemetric/queues/update-user-queue';
+import { updateUserDataModel, updateUserQueue } from '@vemetric/queues/update-user-queue';
 import { generateUserId } from 'database';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
@@ -21,18 +22,12 @@ const DEVICE_JOB_DEDUPLICATION_MS = 2 * 60 * 1000;
 
 export const eventSchema = z.object({
   name: z.string().min(1),
-  url: z.url().optional(),
-  contextId: z.string().optional(),
-  identifier: z.string().optional(),
-  displayName: z.string().optional(),
-  customData: z.record(z.string(), z.any()).optional(),
-  userData: z
-    .object({
-      set: z.record(z.string(), z.any()).optional(),
-      setOnce: z.record(z.string(), z.any()).optional(),
-      unset: z.array(z.string()).optional(),
-    })
-    .optional(),
+  url: optionalField(z.url()),
+  contextId: optionalField(z.string()),
+  identifier: optionalField(z.string()),
+  displayName: optionalField(z.string()),
+  customData: optionalField(z.record(z.string(), z.any())),
+  userData: optionalField(updateUserDataModel),
 });
 export type EventSchema = z.infer<typeof eventSchema>;
 

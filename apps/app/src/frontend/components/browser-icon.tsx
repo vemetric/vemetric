@@ -13,6 +13,7 @@ import {
   TbBrandSafari,
   TbBrandVivaldi,
   TbBrandWechat,
+  TbBrandX,
   TbBrandYandex,
 } from 'react-icons/tb';
 
@@ -53,7 +54,7 @@ interface Props {
 export function BrowserIcon({ browserName }: Props) {
   let icon: ReactNode;
 
-  switch (browserName.replace(' ', '').toLowerCase()) {
+  switch (browserName.replace(/\s+/g, '').toLowerCase()) {
     case 'chrome':
     case 'chromewebview':
     case 'chromeheadless':
@@ -99,6 +100,11 @@ export function BrowserIcon({ browserName }: Props) {
       break;
     case 'wechat':
       icon = <TbBrandWechat />;
+      break;
+    case 'twitter':
+    case 'xin-app':
+    case 'xinapp':
+      icon = <TbBrandX />;
       break;
     case 'yandex':
       icon = <TbBrandYandex />;

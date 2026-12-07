@@ -6,12 +6,11 @@ import { mergeAll } from 'remeda';
 import { BrowserIcon } from '@/components/browser-icon';
 import { DeviceIcon } from '@/components/device-icon';
 import { LiveTimeAgo } from '@/components/live-time-ago';
-import { LoadingImage } from '@/components/loading-image';
 import { OsIcon } from '@/components/os-icon';
-import { ReferrerTypeIcon } from '@/components/referrer-icon';
+import { isXReferrer, ReferrerFavicon, ReferrerTypeIcon } from '@/components/referrer-icon';
 import { Tooltip } from '@/components/ui/tooltip';
+import { getBrowserLabel } from '@/utils/browser';
 import { dateTimeFormatter } from '@/utils/date-time-formatter';
-import { getFaviconUrl } from '@/utils/favicon';
 import { getReferrerLabel, getReferrerTooltip } from '@/utils/referrer';
 import { trpc, type GlobeBucketUser } from '@/utils/trpc';
 import { formatQueryParams } from '@/utils/url';
@@ -122,10 +121,11 @@ export const GlobeMarkerUserDetail = (props: Props) => {
                             color="gray.fg"
                             overflow="hidden"
                           >
-                            {latestSession.referrer && latestSession.referrerUrl ? (
-                              <LoadingImage
-                                src={getFaviconUrl(latestSession.referrerUrl)}
-                                alt={`${latestSession.referrer} favicon`}
+                            {latestSession.referrer &&
+                            (latestSession.referrerUrl || isXReferrer({ referrer: latestSession.referrer })) ? (
+                              <ReferrerFavicon
+                                referrer={latestSession.referrer}
+                                referrerUrl={latestSession.referrerUrl}
                                 boxSize="14px"
                               />
                             ) : (
@@ -190,7 +190,7 @@ export const GlobeMarkerUserDetail = (props: Props) => {
                 <Flex align="center" gap={1}>
                   <BrowserIcon browserName={deviceData?.clientName ?? ''} />
                   <Text textStyle="xs" fontWeight="medium" truncate>
-                    {deviceData?.clientName ?? 'Unknown'}
+                    {deviceData?.clientName ? getBrowserLabel(deviceData.clientName) : 'Unknown'}
                     {!isEntityUnknown(deviceData?.clientVersion) && (
                       <Span opacity={0.5}> {deviceData?.clientVersion}</Span>
                     )}

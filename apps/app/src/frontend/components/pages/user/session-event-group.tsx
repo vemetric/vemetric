@@ -1,9 +1,7 @@
 import { Box, Flex, Skeleton, Tag, Text } from '@chakra-ui/react';
-import { LoadingImage } from '@/components/loading-image';
-import { ReferrerTypeIcon } from '@/components/referrer-icon';
+import { isXReferrer, ReferrerFavicon, ReferrerTypeIcon } from '@/components/referrer-icon';
 import { Tooltip } from '@/components/ui/tooltip';
 import { dateTimeFormatter } from '@/utils/date-time-formatter';
-import { getFaviconUrl } from '@/utils/favicon';
 import { getReferrerLabel, getReferrerTooltip } from '@/utils/referrer';
 import type { EventData, SessionData } from '@/utils/trpc';
 import { DateSeparator } from './date-separator';
@@ -203,12 +201,8 @@ export const SessionEventGroup = (props: Props) => {
                         color="gray.fg"
                         overflow="hidden"
                       >
-                        {session.referrer && session.referrerUrl ? (
-                          <LoadingImage
-                            src={getFaviconUrl(session.referrerUrl)}
-                            alt={session.referrer + ' Favicon'}
-                            boxSize="16px"
-                          />
+                        {session.referrer && (session.referrerUrl || isXReferrer({ referrer: session.referrer })) ? (
+                          <ReferrerFavicon referrer={session.referrer} referrerUrl={session.referrerUrl} />
                         ) : (
                           <ReferrerTypeIcon referrerType={session.referrerType || 'none'} />
                         )}

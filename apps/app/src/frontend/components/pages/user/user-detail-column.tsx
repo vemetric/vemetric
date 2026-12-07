@@ -18,15 +18,14 @@ import SimpleBar from 'simplebar-react';
 import { BrowserIcon } from '@/components/browser-icon';
 import { CardIcon } from '@/components/card-icon';
 import { DeviceIcon } from '@/components/device-icon';
-import { LoadingImage } from '@/components/loading-image';
 import { LocationLabel } from '@/components/location-label';
 import { OsIcon } from '@/components/os-icon';
-import { ReferrerTypeIcon } from '@/components/referrer-icon';
+import { isXReferrer, ReferrerFavicon, ReferrerTypeIcon } from '@/components/referrer-icon';
 import { Status } from '@/components/ui/status';
 import { Tooltip } from '@/components/ui/tooltip';
+import { getBrowserLabel } from '@/utils/browser';
 import { dateTimeFormatter } from '@/utils/date-time-formatter';
 import { observeResize } from '@/utils/dom';
-import { getFaviconUrl } from '@/utils/favicon';
 import { getReferrerLabel, getReferrerTooltip } from '@/utils/referrer';
 import { trpc } from '@/utils/trpc';
 import { formatQueryParams } from '@/utils/url';
@@ -163,7 +162,7 @@ export const UserDetailColumn = (props: Props) => {
                           <Flex align="center" gap={1.5}>
                             <BrowserIcon browserName={deviceData?.clientName ?? ''} />
                             <Text textStyle="sm" fontWeight="medium" truncate>
-                              {deviceData?.clientName}{' '}
+                              {getBrowserLabel(deviceData.clientName)}{' '}
                               <Span hideBelow="md" opacity={0.5}>
                                 {deviceData?.clientVersion}
                               </Span>
@@ -244,12 +243,8 @@ export const UserDetailColumn = (props: Props) => {
                                     color="gray.fg"
                                     overflow="hidden"
                                   >
-                                    {user.referrer && user.referrerUrl ? (
-                                      <LoadingImage
-                                        src={getFaviconUrl(user.referrerUrl)}
-                                        alt={user.referrer + ' Favicon'}
-                                        boxSize="16px"
-                                      />
+                                    {user.referrer && (user.referrerUrl || isXReferrer({ referrer: user.referrer })) ? (
+                                      <ReferrerFavicon referrer={user.referrer} referrerUrl={user.referrerUrl} />
                                     ) : (
                                       <ReferrerTypeIcon referrerType={user.referrerType || 'none'} />
                                     )}

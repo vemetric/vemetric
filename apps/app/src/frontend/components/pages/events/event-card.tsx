@@ -13,6 +13,7 @@ import { EventIconButton } from '@/components/event-icon-button';
 import { OsIcon } from '@/components/os-icon';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useEventsPageStore } from '@/stores/events-page-store';
+import { getBrowserLabel } from '@/utils/browser';
 import { dateTimeFormatter } from '@/utils/date-time-formatter';
 import { getUserName } from '@/utils/user';
 import { RenderAttributeValue } from '../user/render-attribute-value';
@@ -233,7 +234,7 @@ export const EventCard = ({ event, previousEventId, nextEventId }: Props) => {
                     <Flex align="center" gap={1.5}>
                       <BrowserIcon browserName={event.clientName ?? ''} />
                       <Text textStyle="sm" fontWeight="medium" truncate>
-                        {event.clientName ?? 'Unknown'}
+                        {event.clientName ? getBrowserLabel(event.clientName) : 'Unknown'}
                         {!isEntityUnknown(event.clientVersion) && <Span opacity={0.5}> {event.clientVersion}</Span>}
                       </Text>
                     </Flex>

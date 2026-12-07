@@ -4,6 +4,7 @@ import { produce } from 'immer';
 import { useState } from 'react';
 import { TbBrowser } from 'react-icons/tb';
 import { BrowserIcon } from '@/components/browser-icon';
+import { getBrowserLabel } from '@/utils/browser';
 import { useFilterContext } from '../filter-context';
 import { ListFilterRow } from '../filter-rows/list-filter-row';
 
@@ -45,16 +46,18 @@ export const BrowserFilterForm = ({ filter: _filter, onSubmit, buttonText }: Pro
         <ListFilterRow
           label="Browser"
           values={createListCollection({
-            items: browserNames.map((name) => ({
-              label: (
-                <Flex gap={1.5} align="center">
-                  <BrowserIcon browserName={name} />
-                  <Text className="value-hidden">{name}</Text>
-                </Flex>
-              ),
-              value: name,
-            })),
-            itemToString: (item) => item.value,
+            items: [...browserNames]
+              .sort((a, b) => getBrowserLabel(a).localeCompare(getBrowserLabel(b)))
+              .map((name) => ({
+                label: (
+                  <Flex gap={1.5} align="center">
+                    <BrowserIcon browserName={name} />
+                    <Text className="value-hidden">{getBrowserLabel(name)}</Text>
+                  </Flex>
+                ),
+                value: name,
+              })),
+            itemToString: (item) => getBrowserLabel(item.value),
             itemToValue: (item) => item.value,
           })}
           filter={browserFilter}

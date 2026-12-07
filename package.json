@@ -22,6 +22,9 @@
     "prettier": "^3.9.9",
     "turbo": "2.11.5"
   },
+  "overrides": {
+    "prismjs": "^1.30.0"
+  },
   "workspaces": [
     "apps/*",
     "packages/*",

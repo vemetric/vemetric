@@ -14,7 +14,7 @@
     "@bull-board/hono": "^6.9.0",
     "@vemetric/logger": "workspace:*",
     "@vemetric/queues": "workspace:*",
-    "hono": "^4.13.11",
+    "hono": "^4.13.16",
     "hono-pino": "^0.7.2",
     "jose": "^6.2.5",
     "pino": "^9.6.0",

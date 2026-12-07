@@ -20,7 +20,7 @@
     "@vemetric/logger": "workspace:*",
     "nanoid": "^5.0.4",
     "sqlstring": "^2.3.3",
-    "zod": "^4.6.5"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@types/node": "^22.20.4",
@@ -29,6 +29,6 @@
     "clickhouse-migrations": "^0.1.13",
     "dotenv-cli": "^10.0.0",
     "typescript": "^5.7.3",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   }
 }

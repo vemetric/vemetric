@@ -14,15 +14,15 @@
   },
   "dependencies": {
     "@hono/zod-openapi": "^1.6.3",
-    "hono": "^4.13.11",
+    "hono": "^4.13.16",
     "nanoid": "^5.0.4",
     "pino": "^9.6.0",
     "siphash": "^1.1.0",
-    "zod": "^4.6.5"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@vemetric/eslint-config": "workspace:*",
     "typescript": "^5.7.3",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   }
 }

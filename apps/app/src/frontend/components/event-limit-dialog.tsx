@@ -40,7 +40,12 @@ export const EventLimitDialog = ({ cycles, eventsIncluded, hasMultipleExceededCy
         }
       }}
     >
-      <DialogContent minHeight={{ base: '100dvh', md: 'auto' }} rounded={{ base: 'none', md: 'lg' }} bg="bg.card">
+      <DialogContent
+        maxW={{ base: 'none', md: '580px' }}
+        minHeight={{ base: '100dvh', md: 'auto' }}
+        rounded={{ base: 'none', md: 'lg' }}
+        bg="bg.card"
+      >
         <DialogBody p="6">
           <Flex direction="column" align="center" textAlign="center" gap={2}>
             <Box pos="relative" mb={2}>
@@ -61,10 +66,10 @@ export const EventLimitDialog = ({ cycles, eventsIncluded, hasMultipleExceededCy
                 <TbBolt />
               </Icon>
             </Box>
-            <Text fontSize="xl" fontWeight="bold" mb={2}>
+            <Text fontSize="xl" fontWeight="bold" mb={2} textWrap="balance">
               You have {hasMultipleExceededCycles ? 'repeatedly ' : ''}exceeded the included events limit
             </Text>
-            <Box maxW="500px" w="full" mt={4} mb={3} textAlign="left">
+            <Box maxW="540px" w="full" mt={4} mb={3} textAlign="left">
               <UsageCycleHistory cycles={cycles} eventsIncluded={eventsIncluded} />
             </Box>
             <Text fontSize="lg" opacity={0.9} maxW="550px" fontWeight="medium" mb={2}>

@@ -7,7 +7,6 @@ import { DeviceIcon } from '@/components/device-icon';
 import { EventIconButton } from '@/components/event-icon-button';
 import { OsIcon } from '@/components/os-icon';
 import { Tooltip } from '@/components/ui/tooltip';
-import { getBrowserLabel } from '@/utils/browser';
 import { dateTimeFormatter } from '@/utils/date-time-formatter';
 import { formatQueryParams } from '@/utils/url';
 import { RenderAttributeValue } from './render-attribute-value';
@@ -210,7 +209,7 @@ export const EventCard = ({ event, lastPageViewDate, isCurrentPageView = false }
                 <Flex align="center" gap={1.5}>
                   <BrowserIcon browserName={event.clientName ?? ''} />
                   <Text textStyle="sm" fontWeight="medium" truncate>
-                    {event.clientName ? getBrowserLabel(event.clientName) : 'Unknown'}
+                    {event.clientName ?? 'Unknown'}
                     {!isEntityUnknown(event.clientVersion) && <Span opacity={0.5}> {event.clientVersion}</Span>}
                   </Text>
                 </Flex>

@@ -23,7 +23,6 @@ import { OsIcon } from '@/components/os-icon';
 import { isXReferrer, ReferrerFavicon, ReferrerTypeIcon } from '@/components/referrer-icon';
 import { Status } from '@/components/ui/status';
 import { Tooltip } from '@/components/ui/tooltip';
-import { getBrowserLabel } from '@/utils/browser';
 import { dateTimeFormatter } from '@/utils/date-time-formatter';
 import { observeResize } from '@/utils/dom';
 import { getReferrerLabel, getReferrerTooltip } from '@/utils/referrer';
@@ -162,7 +161,7 @@ export const UserDetailColumn = (props: Props) => {
                           <Flex align="center" gap={1.5}>
                             <BrowserIcon browserName={deviceData?.clientName ?? ''} />
                             <Text textStyle="sm" fontWeight="medium" truncate>
-                              {getBrowserLabel(deviceData.clientName)}{' '}
+                              {deviceData?.clientName}{' '}
                               <Span hideBelow="md" opacity={0.5}>
                                 {deviceData?.clientVersion}
                               </Span>

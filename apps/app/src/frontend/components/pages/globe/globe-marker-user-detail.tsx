@@ -9,7 +9,6 @@ import { LiveTimeAgo } from '@/components/live-time-ago';
 import { OsIcon } from '@/components/os-icon';
 import { isXReferrer, ReferrerFavicon, ReferrerTypeIcon } from '@/components/referrer-icon';
 import { Tooltip } from '@/components/ui/tooltip';
-import { getBrowserLabel } from '@/utils/browser';
 import { dateTimeFormatter } from '@/utils/date-time-formatter';
 import { getReferrerLabel, getReferrerTooltip } from '@/utils/referrer';
 import { trpc, type GlobeBucketUser } from '@/utils/trpc';
@@ -190,7 +189,7 @@ export const GlobeMarkerUserDetail = (props: Props) => {
                 <Flex align="center" gap={1}>
                   <BrowserIcon browserName={deviceData?.clientName ?? ''} />
                   <Text textStyle="xs" fontWeight="medium" truncate>
-                    {deviceData?.clientName ? getBrowserLabel(deviceData.clientName) : 'Unknown'}
+                    {deviceData?.clientName ?? 'Unknown'}
                     {!isEntityUnknown(deviceData?.clientVersion) && (
                       <Span opacity={0.5}> {deviceData?.clientVersion}</Span>
                     )}

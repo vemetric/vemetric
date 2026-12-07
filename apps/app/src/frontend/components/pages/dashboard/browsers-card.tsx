@@ -13,7 +13,6 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useFilters } from '@/hooks/use-filters';
 import { useTimespanParam } from '@/hooks/use-timespan-param';
-import { getBrowserLabel } from '@/utils/browser';
 import { trpc } from '@/utils/trpc';
 import { CardBar } from './card-bar';
 import { DashboardCardHeader } from './dashboard-card-header';
@@ -97,7 +96,7 @@ export const BrowsersCard = ({ filterConfig, publicDashboard }: Props) => {
                       <CardBar value={users} maxValue={mostUsedBrowser?.users} />
                       <Flex px={2} py={0.5} pos="relative" gap={1.5} align="center">
                         <BrowserIcon browserName={browserName} />
-                        <Text>{getBrowserLabel(browserName)}</Text>
+                        <Text>{browserName}</Text>
                       </Flex>
 
                       <Flex

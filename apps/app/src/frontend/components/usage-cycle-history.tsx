@@ -46,24 +46,23 @@ const UsageCycleItem = ({ cycle, eventsIncluded }: UsageCycleItemProps) => {
           value={Math.min(eventsUsed, eventsIncluded)}
           colorPalette={exceeded ? 'red' : 'purple'}
         >
-          <HStack mb="2" alignItems="center">
-            <Flex flex="1" align="center" gap={2}>
-              <Progress.Label gap="0">
-                <Text as="span" hideBelow="md">
-                  {periodLabel} (
-                </Text>
-                <Text fontStyle="italic">{dateRange}</Text>
-                <Text as="span" hideBelow="md">
-                  )
-                </Text>
+          <HStack mb="2" alignItems="center" justify="space-between" gap="3">
+            <Flex flex="1" minW="0" align="center" columnGap={2} rowGap={1} flexWrap="wrap">
+              <Progress.Label display="block">
+                <Span hideBelow="md">{periodLabel} </Span>
+                <Span whiteSpace={{ md: 'nowrap' }}>
+                  <Span hideBelow="md">(</Span>
+                  <Span fontStyle="italic">{dateRange}</Span>
+                  <Span hideBelow="md">)</Span>
+                </Span>
               </Progress.Label>
               {exceeded && (
-                <Badge size="xs" colorPalette="red" variant="solid" hideBelow="md">
+                <Badge size="xs" colorPalette="red" variant="solid" hideBelow="md" flexShrink={0}>
                   Exceeded
                 </Badge>
               )}
             </Flex>
-            <HStack color="fg.muted" gap="1">
+            <HStack color="fg.muted" gap="1" flexShrink={0} whiteSpace="nowrap">
               <Span color={exceeded ? 'fg.error' : 'fg'}>
                 <FormatNumber value={eventsUsed} />
               </Span>

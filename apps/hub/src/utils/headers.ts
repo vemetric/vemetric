@@ -13,7 +13,11 @@ const ALLOWED_HEADERS = new Set([
   'v-sdk-version',
   'v-host',
   'v-referrer',
+  'v-app-name',
+  'v-app-version',
 ]);
+
+const DEVICE_FINGERPRINT_HEADERS = new Set(['user-agent', 'v-app-name', 'v-app-version']);
 
 export function sanitizeHeaders(headers: Record<string, string>): Record<string, string> {
   const sanitized: Record<string, string> = {};
@@ -37,7 +41,7 @@ export function sanitizeHeaders(headers: Record<string, string>): Record<string,
 export function getDeviceHeadersFingerprint(headers: Record<string, string>): string {
   const deviceHeaders = Object.entries(headers)
     .map(([key, value]) => [key.toLowerCase(), value] as const)
-    .filter(([key]) => key === 'user-agent' || key.startsWith('sec-ch-'))
+    .filter(([key]) => DEVICE_FINGERPRINT_HEADERS.has(key) || key.startsWith('sec-ch-'))
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return createHash('sha1').update(JSON.stringify(deviceHeaders)).digest('hex');
 }

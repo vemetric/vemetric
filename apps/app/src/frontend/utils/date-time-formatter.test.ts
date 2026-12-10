@@ -107,12 +107,20 @@ describe('DateTimeFormatter', () => {
       expect(dateTimeFormatter.formatDuration(3665)).toBe('1h 1m 5s');
     });
 
+    it('should carry over when fractional seconds round up to 60', () => {
+      expect(dateTimeFormatter.formatDuration(59.6)).toBe('1m 0s');
+      expect(dateTimeFormatter.formatDuration(179.6)).toBe('3m 0s');
+      expect(dateTimeFormatter.formatDuration(3599.6)).toBe('1h 0s');
+    });
+
     it('should handle zero duration', () => {
       expect(dateTimeFormatter.formatDuration(0)).toBe('0s');
+      expect(dateTimeFormatter.formatDuration(-0.4)).toBe('0s');
     });
 
     it('should handle negative duration', () => {
       expect(dateTimeFormatter.formatDuration(-45)).toBe('-45s');
+      expect(dateTimeFormatter.formatDuration(-179.6)).toBe('-3m 0s');
     });
   });
 

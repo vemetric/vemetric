@@ -168,9 +168,12 @@ class DateTimeFormatter {
   }
 
   formatDuration(value: number) {
-    const hours = Math.floor(value / 3600);
-    const minutes = Math.floor((value % 3600) / 60);
-    const seconds = Math.round(value % 60);
+    const totalSeconds = Math.round(value);
+    const sign = totalSeconds < 0 ? '-' : '';
+    const absSeconds = Math.abs(totalSeconds);
+    const hours = Math.floor(absSeconds / 3600);
+    const minutes = Math.floor((absSeconds % 3600) / 60);
+    const seconds = absSeconds % 60;
 
     let result = `${seconds}s`;
     if (minutes > 0) {
@@ -180,7 +183,7 @@ class DateTimeFormatter {
       result = `${hours}h ${result}`;
     }
 
-    return result;
+    return `${sign}${result}`;
   }
 
   formatDurationBetween(from: string | Date, to: string | Date) {

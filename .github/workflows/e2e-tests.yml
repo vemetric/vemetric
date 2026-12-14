@@ -7,14 +7,7 @@ on:
         description: Branch, tag, or SHA to test. Defaults to the selected workflow ref.
         required: false
         type: string
-  # Opt-in per PR via the `e2e` label. While the label is set, every push re-runs the tests.
-  # PRs without the label skip the job, which counts as passing for the required check.
   pull_request:
-    types:
-      - opened
-      - reopened
-      - synchronize
-      - labeled
   schedule:
     - cron: '0 2 * * *'
 
@@ -25,9 +18,6 @@ jobs:
   tests:
     name: E2ETests
     runs-on: ubuntu-latest
-    # Checks the label on every PR event (not just the one that added it), so an unrelated
-    # label event re-runs the tests instead of creating a skipped run that hides a failure.
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e')
     concurrency:
       group: e2e-${{ github.event.pull_request.number || inputs.ref || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}

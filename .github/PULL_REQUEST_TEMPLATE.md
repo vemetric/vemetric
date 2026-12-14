@@ -24,6 +24,6 @@ Closes # <!-- optional issue number -->
 
 ## Needs Human Eyes
 
-<!-- List the exact 1–3 files, functions, or decisions that need human review (or "None") -->
+<!-- List the specific files, functions, or decisions that warrant human review — focus on the highest-risk spots (or "None") -->
 
 <!-- Screenshots (if applicable): -->

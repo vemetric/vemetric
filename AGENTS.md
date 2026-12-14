@@ -121,7 +121,7 @@ Keep every handoff and PR description scannable so reviewers can focus where it 
 - **Risk tier**: `Tier 1`, `Tier 2`, or `Tier 3` — explicitly list any Tier 1 paths touched (or `None`).
 - **What changed & why**: Concise summary of the change and key design decisions.
 - **Verification**: Exact commands and tests actually run, plus new/updated tests added.
-- **Needs human eyes**: The exact 1–3 files, functions, or edge cases that warrant human review (or `None` for straightforward Tier 3 changes).
+- **Needs human eyes**: The specific files, functions, or edge cases that warrant human review — focus on the highest-risk spots (or `None` for straightforward Tier 3 changes).
 
 ## Commit & Pull Request Guidelines
 

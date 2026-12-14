@@ -37,34 +37,23 @@ Root configs include `turbo.json`, `.env.example`, and `docker-compose.yml` for 
 - **Core flow**: Hub collects events (`/e`, `/i`) -> Worker processes via BullMQ queues -> Stored in ClickHouse -> Queried by `app` via tRPC/API and rendered with TanStack Query.
 - **Monorepo**: Use workspace dependencies (`workspace:*`) for internal packages.
 
-## Risk Tiers & High-Blast-Radius Paths
+## Risk Tiers & High-Blast-Radius Areas
 
-Classify every change by the **highest** risk tier it touches. If a change spans multiple tiers (e.g., frontend UI + billing route), treat the entire change as the higher tier.
+Classify every change by **domain and impact**, not just listed paths — if a new or moved file falls into one of these areas, it still counts. When a change spans multiple tiers (e.g., frontend UI + billing), treat the entire change as the highest tier it touches.
 
 ### Tier 1 — High Blast Radius (explicit flag, automated tests, and human line-by-line review required)
 
-- **Auth, permissions, and org/project isolation**:
-  - `apps/app/src/backend/routes/organization.ts`, `projects.ts`, `api-keys.ts`, `account.ts`, `oauth.ts`
-  - Better Auth configuration (`apps/app/src/backend/utils/auth.ts`) and tRPC auth/permission procedures (`apps/app/src/backend/utils/trpc.ts`)
-  - Public API and MCP auth/isolation middleware (`apps/app/src/backend/api/middleware/auth.ts`, `project.ts`, `rate-limit.ts`, `apps/app/src/backend/mcp/oauth.ts`)
-- **Billing, quotas, and Paddle webhooks**:
-  - `apps/app/src/backend/routes/billing.ts`, `paddle.ts`
-  - Usage, quota, and retention enforcement (`apps/app/src/backend/utils/billing.ts`, `usage.ts`, `paddle.ts`, `retention.ts`)
-- **Event ingestion pipeline**:
-  - `apps/hub/**`
-  - `apps/worker/src/ingestion/**`
-- **Database schemas and migrations**:
-  - `packages/database/prisma/**`
-  - `packages/clickhouse/migrations/**`
-- **Public API contracts and privacy/GDPR boundaries**:
-  - Public API contracts, schemas, and OpenAPI definitions (`apps/app/src/backend/api/**`)
-  - Cookieless tracking, IP handling, and PII boundaries across ingestion, storage, and exports
+- **Auth, permissions, and org/project isolation**: Authentication, sessions, OAuth, API keys, RBAC/permissions, rate limiting, and org/project access or tenant isolation checks (Better Auth config, tRPC procedures, Public API / MCP auth middleware, and account/org/project routes).
+- **Billing, quotas, and Paddle webhooks**: Subscriptions, Paddle webhook handling, usage tracking, plan limits, quotas, and data retention enforcement.
+- **Event ingestion pipeline**: Event collection, identification, validation, and ingestion state (`apps/hub/**`, `apps/worker/src/ingestion/**`).
+- **Database schemas and migrations**: PostgreSQL/Prisma and ClickHouse schema changes and migrations (`packages/database/prisma/**`, `packages/clickhouse/migrations/**`).
+- **Public API contracts and privacy/GDPR boundaries**: Public API routes, schemas, and OpenAPI definitions (`apps/app/src/backend/api/**`), as well as cookieless tracking, IP handling, and PII boundaries across ingestion, storage, and exports.
 
 ### Tier 2 — Medium Risk (review plan, query/data shape, and tests)
 
-- Analytics and dashboard backend routes (`apps/app/src/backend/routes/dashboard.ts`, `events.ts`, `filters.ts`, `funnels.ts`, `globe.ts`, `users.ts`, `saved-filters.ts`)
-- ClickHouse queries and aggregations (`packages/clickhouse/src/**`)
-- Funnels, MCP tools (`apps/app/src/backend/mcp/**`), and background workers (`apps/worker/src/workers/**`, `apps/worker/src/email-sequences/**`)
+- Analytics, dashboard, funnel, user, and filter backend routes (`apps/app/src/backend/routes/**` outside Tier 1 areas).
+- ClickHouse queries and aggregations (`packages/clickhouse/src/**`).
+- MCP tools (`apps/app/src/backend/mcp/**`, excluding OAuth/auth boundaries which are Tier 1) and background workers (`apps/worker/src/workers/**`, `apps/worker/src/email-sequences/**`).
 
 ### Tier 3 — Low Risk (verify behavior)
 
@@ -111,14 +100,14 @@ Before finishing a task or opening a PR:
 
 1. **Always run** `bun lint`, `bun run tsc`, and `bun run test` and confirm they pass.
 2. **Run relevant integration tests** whenever touching backend routes, `apps/hub`, `apps/worker`, or `packages/clickhouse` (and ingestion state integration tests when touching ingestion state or ClickHouse concurrency behavior). If local backing services are unavailable, explicitly note what could not be run.
-3. **Tier 1 test requirement**: Changes touching Tier 1 paths **must** add or update automated tests covering the changed behavior (e.g., auth/tenant isolation, quota/webhook handling, ingestion invariants, or API contract guarantees).
+3. **Tier 1 test requirement**: Changes touching Tier 1 areas **must** add or update automated tests covering the changed behavior (e.g., auth/tenant isolation, quota/webhook handling, ingestion invariants, or API contract guarantees).
 4. **Never weaken tests**: Do not relax assertions, delete failing tests, or skip checks just to make CI pass. If an existing test changes because requirements legitimately changed, call it out explicitly in the handoff.
 
 ## Review-Ready Handoff / PR Summary
 
 Keep every handoff and PR description scannable so reviewers can focus where it matters most (aligned with `.github/PULL_REQUEST_TEMPLATE.md`):
 
-- **Risk tier**: `Tier 1`, `Tier 2`, or `Tier 3` — explicitly list any Tier 1 paths touched (or `None`).
+- **Risk tier**: `Tier 1`, `Tier 2`, or `Tier 3` — explicitly list any Tier 1 areas/paths touched (or `None`).
 - **What changed & why**: Concise summary of the change and key design decisions.
 - **Verification**: Exact commands and tests actually run, plus new/updated tests added.
 - **Needs human eyes**: The specific files, functions, or edge cases that warrant human review — focus on the highest-risk spots (or `None` for straightforward Tier 3 changes).

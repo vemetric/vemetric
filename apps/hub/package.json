@@ -21,7 +21,7 @@
     "@vemetric/logger": "workspace:*",
     "@vemetric/queues": "workspace:*",
     "database": "workspace:*",
-    "hono": "^4.13.16",
+    "hono": "^4.13.26",
     "hono-pino": "^0.7.2",
     "pino": "^9.6.0",
     "pino-pretty": "^13.0.0",

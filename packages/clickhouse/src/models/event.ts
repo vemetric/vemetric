@@ -1,7 +1,7 @@
 import { normalizeCountryCode } from '@vemetric/common/countries';
 import { formatClickhouseDate } from '@vemetric/common/date';
 import type { IEventFilter, IFilterConfig, stringOperatorsSchema } from '@vemetric/common/filters';
-import type { FunnelStep } from '@vemetric/common/funnel';
+import type { FunnelConversionWindow, FunnelStep } from '@vemetric/common/funnel';
 import type { GeoData } from '@vemetric/common/geo';
 import { jsonStringify } from '@vemetric/common/json';
 import type { IUserSortConfig } from '@vemetric/common/sort';
@@ -29,7 +29,7 @@ import { buildEventFilterQueries } from '../utils/filters/event-filter';
 import { buildOsFilterQueries } from '../utils/filters/os-filter';
 import { buildPageFilterQueries } from '../utils/filters/page-filter';
 import { buildUserFilterQueries } from '../utils/filters/user-filter';
-import { buildFunnelStepConditions, buildWindowFunnelSubquery } from '../utils/funnel';
+import { buildFunnelStepConditions, buildWindowFunnelSubquery, resolveFunnelWindow } from '../utils/funnel';
 import { getMetricsGroupExpression, getMetricsGroupJoin, type MetricsQueryGrouping } from '../utils/query-group';
 import { buildUserSortQueries } from '../utils/sort/user-sort';
 import { withSpan } from '../utils/with-span';
@@ -1064,9 +1064,9 @@ export const clickhouseEvent = {
    * Analyze user progression through configured funnel steps using ClickHouse's windowFunnel
    * @param projectId - The project ID
    * @param steps - Array of funnel steps, each containing either pageview or event criteria
-   * @param startDate - Start date for funnel analysis
-   * @param endDate - Optional end date for funnel analysis, else it will analyze until now
-   * @param windowHours - Maximum time window between first and last step
+   * @param startDate - Start date for Step 1 cohort entry
+   * @param endDate - Optional end date for Step 1 cohort entry, else evaluates until now
+   * @param conversionWindow - Maximum time allowed from Step 1 to the final step (defaults to 30 days)
    * @param filterQueries - Optional filter queries to apply
    */
   getFunnelResults: async (
@@ -1074,7 +1074,7 @@ export const clickhouseEvent = {
     steps: Array<FunnelStep>,
     startDate: Date,
     endDate?: Date,
-    windowHours?: number,
+    conversionWindow?: FunnelConversionWindow,
     filterQueries?: string,
   ) => {
     const stepConditions = buildFunnelStepConditions(steps, projectId);
@@ -1083,7 +1083,7 @@ export const clickhouseEvent = {
       stepConditions,
       startDate,
       endDate,
-      windowHours,
+      conversionWindow,
       filterQueries,
     );
 
@@ -1395,15 +1395,31 @@ export const clickhouseEvent = {
   getUserFunnelProgress: async (
     projectId: bigint,
     userId: bigint,
-    funnels: Array<{ id: string; name: string; steps: FunnelStep[] }>,
+    funnels: Array<{ id: string; name: string; steps: FunnelStep[]; conversionWindow?: FunnelConversionWindow }>,
     startDate?: Date,
     endDate?: Date,
   ): Promise<Array<{ funnelId: string; funnelName: string; completedStep: number; totalSteps: number }>> => {
     if (funnels.length === 0) return [];
 
+    const now = new Date();
+    let maxScanEndDate = endDate;
+    if (endDate) {
+      for (const funnel of funnels) {
+        const { scanEndDate } = resolveFunnelWindow({
+          conversionWindow: funnel.conversionWindow,
+          endDate,
+          stepCount: funnel.steps.length,
+          now,
+        });
+        if (scanEndDate && (!maxScanEndDate || scanEndDate.getTime() > maxScanEndDate.getTime())) {
+          maxScanEndDate = scanEndDate;
+        }
+      }
+    }
+
     const userEventsSource = currentUserEventRows(projectId, userId, {
       startDate,
-      endDate,
+      endDate: maxScanEndDate,
       columns: 'projectId, userId, createdAt, isPageView, name, pathname, origin, urlHash, customData',
     });
 
@@ -1416,9 +1432,10 @@ export const clickhouseEvent = {
           stepConditions,
           startDate,
           endDate,
-          undefined,
+          funnel.conversionWindow,
           undefined,
           userEventsSource,
+          now,
         );
 
         const resultSet = await clickhouseClient.query({

@@ -1,6 +1,6 @@
 import { TRPCError } from '@trpc/server';
 import { filterConfigSchema } from '@vemetric/common/filters';
-import type { FunnelStep } from '@vemetric/common/funnel';
+import { normalizeFunnelConversionWindow, type FunnelStep } from '@vemetric/common/funnel';
 import { sourcesSchema } from '@vemetric/common/sources';
 import { clickhouseEvent, clickhouseSession, getUserFilterQueries, type FilterOptions } from 'clickhouse';
 import { dbFunnel } from 'database';
@@ -338,12 +338,13 @@ export const dashboardRouter = router({
       const funnelsWithResults = await Promise.all(
         filteredFunnels.map(async (funnel) => {
           const steps = funnel.steps as FunnelStep[];
+          const conversionWindow = normalizeFunnelConversionWindow(funnel.conversionWindow);
           const funnelResults = await clickhouseEvent.getFunnelResults(
             projectId,
             steps,
             startDate,
             endDate,
-            undefined,
+            conversionWindow,
             filterQueries,
           );
 
@@ -389,12 +390,13 @@ export const dashboardRouter = router({
       const { filterQueries } = getUserFilterQueries({ filterConfig, projectId, startDate, endDate, funnelsData });
 
       const steps = funnel.steps as FunnelStep[];
+      const conversionWindow = normalizeFunnelConversionWindow(funnel.conversionWindow);
       const funnelResults = await clickhouseEvent.getFunnelResults(
         projectId,
         steps,
         startDate,
         endDate,
-        undefined,
+        conversionWindow,
         filterQueries,
       );
 
@@ -408,6 +410,7 @@ export const dashboardRouter = router({
           id: funnel.id,
           name: funnel.name,
           icon: funnel.icon,
+          conversionWindow,
           steps,
         },
         stepResults,

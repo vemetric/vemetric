@@ -1,4 +1,9 @@
-import { type FunnelStep } from '@vemetric/common/funnel';
+import {
+  DEFAULT_FUNNEL_CONVERSION_WINDOW,
+  normalizeFunnelConversionWindow,
+  type FunnelConversionWindow,
+  type FunnelStep,
+} from '@vemetric/common/funnel';
 import { nanoid } from 'nanoid';
 import { useState, useRef, useEffect } from 'react';
 import { clone } from 'remeda';
@@ -52,6 +57,12 @@ export function useFunnelForm({ isDialogOpen, funnelId, onSuccess }: UseFunnelPr
     _setSteps(steps);
   };
 
+  const [conversionWindow, _setConversionWindow] = useState<FunnelConversionWindow>(DEFAULT_FUNNEL_CONVERSION_WINDOW);
+  const setConversionWindow = (window: FunnelConversionWindow) => {
+    hasChanges.current = true;
+    _setConversionWindow(window);
+  };
+
   // Only fetch data in edit mode
   const { data: funnelData, isLoading: isLoadingFunnel } = trpc.funnels.get.useQuery(
     { id: funnelId!, projectId: projectId! },
@@ -63,6 +74,7 @@ export function useFunnelForm({ isDialogOpen, funnelId, onSuccess }: UseFunnelPr
     _setFunnelName(funnelData.funnel.name);
     _setFunnelIcon(funnelData.funnel.icon);
     _setSteps(funnelData.funnel.steps as FunnelStep[]);
+    _setConversionWindow(normalizeFunnelConversionWindow(funnelData.funnel.conversionWindow));
     isInitialized.current = true;
   }
 
@@ -120,6 +132,7 @@ export function useFunnelForm({ isDialogOpen, funnelId, onSuccess }: UseFunnelPr
       name: funnelName.trim(),
       steps,
       icon: funnelIcon,
+      conversionWindow,
     });
   };
 
@@ -131,6 +144,7 @@ export function useFunnelForm({ isDialogOpen, funnelId, onSuccess }: UseFunnelPr
       _setFunnelName('');
       _setFunnelIcon(null);
       _setSteps([{ ...clone(DEFAULT_STEP), id: nanoid() }]);
+      _setConversionWindow(DEFAULT_FUNNEL_CONVERSION_WINDOW);
     }
   }, [isDialogOpen]);
 
@@ -142,6 +156,8 @@ export function useFunnelForm({ isDialogOpen, funnelId, onSuccess }: UseFunnelPr
     setFunnelIcon,
     steps,
     setSteps,
+    conversionWindow,
+    setConversionWindow,
     onSubmit,
     isSubmitting,
     isEditMode,

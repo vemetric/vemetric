@@ -136,6 +136,7 @@ describe('POST /api/v1/funnels/:id (integration, seeded fixtures)', () => {
         id: funnelId,
         name: 'Signup Funnel',
         icon: 'rocket',
+        conversionWindow: '30days',
         steps: [
           {
             id: 'step_1',
@@ -227,6 +228,7 @@ describe('POST /api/v1/funnels/:id (integration, seeded fixtures)', () => {
         id: funnelId,
         name: 'Signup Funnel',
         icon: 'rocket',
+        conversionWindow: '30days',
         steps: [
           {
             id: 'step_1',

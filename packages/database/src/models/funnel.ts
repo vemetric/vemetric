@@ -2,7 +2,7 @@ import { prismaClient } from '../client';
 export { type Funnel } from '@prisma/client';
 
 export const dbFunnel = {
-  create: (data: { name: string; projectId: string; steps: any; icon: string | null }) =>
+  create: (data: { name: string; projectId: string; steps: any; icon: string | null; conversionWindow?: string }) =>
     prismaClient.funnel.create({ data }),
 
   findByProjectId: (projectId: string) =>
@@ -16,7 +16,7 @@ export const dbFunnel = {
       where: { id },
     }),
 
-  update: (id: string, data: Partial<{ name: string; steps: any; icon: string | null }>) =>
+  update: (id: string, data: Partial<{ name: string; steps: any; icon: string | null; conversionWindow: string }>) =>
     prismaClient.funnel.update({
       where: { id },
       data,

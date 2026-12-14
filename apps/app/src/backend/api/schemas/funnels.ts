@@ -1,6 +1,13 @@
 import { z } from '@hono/zod-openapi';
+import { FUNNEL_CONVERSION_WINDOWS } from '@vemetric/common/funnel';
 import { eventApiFilterSchema, pageApiFilterSchema, apiFilterSchema, apiFiltersOperatorSchema } from './api-filters';
 import { apiDateRangeSchema, apiTimestampSchema, checkDateRangeOrder } from './common';
+
+export const apiFunnelConversionWindowSchema = z.enum(FUNNEL_CONVERSION_WINDOWS).openapi({
+  description:
+    'Maximum time allowed from Step 1 to the final step (`1hr`, `1day`, `7days`, `14days`, `30days`, `90days`, `180days`, `1year`, or `unlimited`).',
+  example: '30days',
+});
 
 export const funnelIdSchema = z.string().openapi({
   description: 'Unique funnel id.',
@@ -36,6 +43,9 @@ const funnelSchema = z.object({
     description: 'Optional funnel icon.',
     example: '🚀',
   }),
+  conversionWindow: apiFunnelConversionWindowSchema.openapi({
+    description: 'Configured conversion window for this funnel.',
+  }),
   steps: z.array(apiFunnelStepSchema).openapi({
     description: 'Ordered funnel steps.',
   }),
@@ -58,6 +68,9 @@ export const funnelsListResponseSchema = z.object({
 export const funnelResultsRequestSchema = z
   .object({
     dateRange: apiDateRangeSchema,
+    conversionWindow: apiFunnelConversionWindowSchema.optional().openapi({
+      description: 'Optional query-time conversion window override. Defaults to the funnel setting.',
+    }),
     filters: z
       .array(apiFilterSchema)
       .optional()
@@ -103,6 +116,9 @@ export const funnelResultsResponseSchema = z.object({
     .object({
       dateRange: apiDateRangeSchema.openapi({
         description: 'Echo of the incoming `dateRange` request field.',
+      }),
+      conversionWindow: apiFunnelConversionWindowSchema.optional().openapi({
+        description: 'Echo of the incoming `conversionWindow` override, when provided.',
       }),
       filters: z.array(apiFilterSchema).optional().openapi({
         description: 'Echo of the incoming `filters` request field.',

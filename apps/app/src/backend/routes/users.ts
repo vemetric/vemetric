@@ -1,6 +1,6 @@
 import { isEntityUnknown } from '@vemetric/common/event';
 import { filterConfigSchema, type IEventFilter } from '@vemetric/common/filters';
-import type { FunnelStep } from '@vemetric/common/funnel';
+import { normalizeFunnelConversionWindow, type FunnelStep } from '@vemetric/common/funnel';
 import { userSortConfigSchema } from '@vemetric/common/sort';
 import { queueUserDeletionJob } from '@vemetric/queues/clickhouse-deletion-queue';
 import type { ClickhouseEvent } from 'clickhouse';
@@ -296,6 +296,7 @@ export const usersRouter = router({
           id: funnel.id,
           name: funnel.name,
           steps: funnel.steps as FunnelStep[],
+          conversionWindow: normalizeFunnelConversionWindow(funnel.conversionWindow),
         })),
         startDate,
       );

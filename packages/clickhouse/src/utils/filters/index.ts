@@ -1,6 +1,6 @@
 import { formatClickhouseDate } from '@vemetric/common/date';
 import type { IFilterConfig } from '@vemetric/common/filters';
-import type { FunnelStep } from '@vemetric/common/funnel';
+import type { FunnelConversionWindow, FunnelStep } from '@vemetric/common/funnel';
 import { escape } from 'sqlstring';
 import { buildBrowserFilterQuery } from './browser-filter';
 import { buildDeviceFilterQuery } from './device-filter';
@@ -15,12 +15,17 @@ import { buildUtmTagsFilterQuery } from './utm-tags-filter';
 import { EVENT_TABLE_NAME } from '../../consts';
 import { sessionRows } from '../../models/session';
 
+export type FunnelFilterDefinition = {
+  steps: FunnelStep[];
+  conversionWindow?: FunnelConversionWindow;
+};
+
 export const getUserFilterQueries = (props: {
   filterConfig: IFilterConfig;
   projectId: bigint;
   startDate?: Date;
   endDate?: Date;
-  funnelsData?: Map<string, FunnelStep[]>;
+  funnelsData?: Map<string, FunnelFilterDefinition>;
 }) => {
   const { filterConfig, projectId, startDate, endDate, funnelsData } = props;
 
@@ -213,12 +218,19 @@ export const getUserFilterQueries = (props: {
           return;
         }
 
-        const funnelSteps = funnelsData.get(filter.id);
-        if (!funnelSteps || !funnelSteps[filter.step]) {
+        const funnelData = funnelsData.get(filter.id);
+        if (!funnelData || !funnelData.steps[filter.step]) {
           return;
         }
 
-        const filterQuery = buildFunnelFilterQuery(filter, projectId, funnelSteps, startDate, endDate);
+        const filterQuery = buildFunnelFilterQuery(
+          filter,
+          projectId,
+          funnelData.steps,
+          startDate,
+          endDate,
+          funnelData.conversionWindow,
+        );
         if (!filterQuery) {
           return;
         }

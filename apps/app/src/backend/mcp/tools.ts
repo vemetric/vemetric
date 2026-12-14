@@ -387,7 +387,12 @@ export function registerTools(server: McpServer, caller: McpCaller) {
     (input) =>
       runProjectTool({ tool: 'get_funnel_results', caller, input }, async (ctx) => {
         const { period, funnel, results } = await getFunnelResults(ctx, input.funnelId, input);
-        return { period, funnel, results };
+        return {
+          period,
+          conversionWindow: input.conversionWindow ?? funnel.conversionWindow,
+          funnel,
+          results,
+        };
       }),
   );
 }

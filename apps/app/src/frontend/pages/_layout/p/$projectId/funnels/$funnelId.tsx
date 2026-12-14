@@ -13,9 +13,15 @@ import {
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { getTimespanRefetchInterval } from '@vemetric/common/charts/timespans';
 import { filterConfigSchema } from '@vemetric/common/filters';
+import {
+  FUNNEL_CONVERSION_WINDOW_DATA,
+  funnelConversionWindowSchema,
+  normalizeFunnelConversionWindow,
+  type FunnelConversionWindow,
+} from '@vemetric/common/funnel';
 import { AnimatePresence, motion } from 'motion/react';
 import React, { useState } from 'react';
-import { TbChartBarPopular, TbEdit, TbTrash } from 'react-icons/tb';
+import { TbChartBarPopular, TbEdit, TbInfoCircle, TbTrash } from 'react-icons/tb';
 import { z } from 'zod';
 import { ConfirmPopover } from '@/components/confirm-popover';
 import { CustomIconStyle } from '@/components/custom-icon-style';
@@ -25,8 +31,10 @@ import { FilterControls } from '@/components/filter/filter-controls';
 import { FilterSkeletons } from '@/components/filter/filter-skeletons';
 import { PageDotBackground } from '@/components/page-dot-background';
 import { ActiveUsersButton } from '@/components/pages/funnels/active-users-button';
+import { ConversionWindowOverrideMenu } from '@/components/pages/funnels/conversion-window-select';
 import { FunnelDialog } from '@/components/pages/funnels/funnel-dialog';
 import { FunnelSkeleton } from '@/components/pages/funnels/funnel-skeleton';
+import { formatFunnelCohortDateRange } from '@/components/pages/funnels/funnel-utils';
 import { HorizontalFunnel } from '@/components/pages/funnels/horizontal-funnel';
 import { VerticalFunnel } from '@/components/pages/funnels/vertical-funnel';
 import { TimespanSelect } from '@/components/timespan-select';
@@ -41,6 +49,7 @@ const searchSchema = z.object({
   ...timespanSearchSchema.shape,
   u: z.boolean().optional(),
   f: filterConfigSchema,
+  w: funnelConversionWindowSchema.optional().catch(undefined),
 });
 
 export const Route = createFileRoute('/_layout/p/$projectId/funnels/$funnelId')({
@@ -54,7 +63,7 @@ export const Route = createFileRoute('/_layout/p/$projectId/funnels/$funnelId')(
 function RouteComponent() {
   const navigate = Route.useNavigate();
   const { projectId, funnelId } = Route.useParams();
-  const { f: filterConfig } = Route.useSearch();
+  const { f: filterConfig, w: conversionWindowOverride } = Route.useSearch();
   const { timespan, startDate, endDate } = useTimespanParam({ from: '/_layout/p/$projectId/funnels/$funnelId' });
   const { activeUsersVisible, setActiveUsersVisible } = useActiveUsersParam({
     from: '/_layout/p/$projectId/funnels/$funnelId',
@@ -106,12 +115,26 @@ function RouteComponent() {
       endDate,
       id: funnelId,
       filterConfig,
+      conversionWindow: conversionWindowOverride,
     },
     {
       keepPreviousData: true,
     },
   );
   const isResultsLoading = _isResultsLoading || !funnelResults;
+
+  const savedConversionWindow = normalizeFunnelConversionWindow(funnelData?.funnel?.conversionWindow);
+  const effectiveConversionWindow = conversionWindowOverride ?? savedConversionWindow;
+  const handleConversionWindowChange = (nextWindow: FunnelConversionWindow) => {
+    navigate({
+      resetScroll: false,
+      params: (prev) => prev,
+      search: (prev) => ({
+        ...prev,
+        w: nextWindow === savedConversionWindow ? undefined : nextWindow,
+      }),
+    });
+  };
 
   // merge steps and results data
   const funnelSteps = React.useMemo(() => {
@@ -200,6 +223,11 @@ function RouteComponent() {
     );
   }
 
+  const firstStepName = funnelSteps[1]?.name || 'Step 1';
+  const hasMultipleSteps = funnelSteps.length > 2;
+  const cohortDateRange = funnelResults.period ? formatFunnelCohortDateRange(funnelResults.period, timespan) : '';
+  const windowLabel = FUNNEL_CONVERSION_WINDOW_DATA[effectiveConversionWindow].label;
+
   return (
     <FilterContextProvider
       value={{
@@ -264,12 +292,55 @@ function RouteComponent() {
                   </ConfirmPopover>
                 </Flex>
                 <Box w="1px" h="26px" bg="gray.muted" />
+                <ConversionWindowOverrideMenu
+                  value={effectiveConversionWindow}
+                  savedValue={savedConversionWindow}
+                  onChange={handleConversionWindowChange}
+                />
                 <TimespanSelect from="/_layout/p/$projectId/funnels/$funnelId" />
               </Flex>
             </Flex>
             <Box my={3}>
               <FilterContainer filterConfig={filterConfig} from="/p/$projectId/funnels/$funnelId" />
             </Box>
+            {cohortDateRange && (
+              <Flex align="center" gap={1.5} mb={4} color="fg.muted" fontSize="xs">
+                <Icon as={TbInfoCircle} flexShrink={0} />
+                <Text>
+                  Users who completed{' '}
+                  <Text as="span" fontWeight="medium" color="fg">
+                    {firstStepName}
+                  </Text>{' '}
+                  between{' '}
+                  <Text as="span" fontWeight="medium" color="fg">
+                    {cohortDateRange}
+                  </Text>
+                  {hasMultipleSteps ? (
+                    effectiveConversionWindow === 'unlimited' ? (
+                      <>
+                        {' '}
+                        and converted at{' '}
+                        <Text as="span" fontWeight="medium" color="fg">
+                          any time
+                        </Text>
+                        .
+                      </>
+                    ) : (
+                      <>
+                        {' '}
+                        and converted within{' '}
+                        <Text as="span" fontWeight="medium" color="fg">
+                          {windowLabel}
+                        </Text>
+                        .
+                      </>
+                    )
+                  ) : (
+                    '.'
+                  )}
+                </Text>
+              </Flex>
+            )}
           </>
         )}
         <AnimatePresence mode="popLayout" initial={false}>
@@ -286,6 +357,10 @@ function RouteComponent() {
                 activeUsersVisible={activeUsersVisible}
                 projectId={projectId}
                 funnelId={funnelId}
+                timespan={timespan}
+                startDate={startDate}
+                endDate={endDate}
+                filterConfig={filterConfig}
               />
             </motion.div>
           ) : (
@@ -301,6 +376,10 @@ function RouteComponent() {
                 activeUsersVisible={activeUsersVisible}
                 projectId={projectId}
                 funnelId={funnelId}
+                timespan={timespan}
+                startDate={startDate}
+                endDate={endDate}
+                filterConfig={filterConfig}
               />
             </motion.div>
           )}

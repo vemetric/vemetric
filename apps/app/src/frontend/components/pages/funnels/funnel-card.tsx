@@ -1,5 +1,6 @@
 import { AspectRatio, Box, Card, Flex, Icon, Grid, Text, IconButton } from '@chakra-ui/react';
 import { Link } from '@tanstack/react-router';
+import type { TimeSpan } from '@vemetric/common/charts/timespans';
 import type { IFilterConfig } from '@vemetric/common/filters';
 import { formatNumber, formatPercentage } from '@vemetric/common/math';
 import { motion } from 'motion/react';
@@ -9,34 +10,43 @@ import { CustomIconStyle } from '@/components/custom-icon-style';
 import { Tooltip } from '@/components/ui/tooltip';
 import { trpc, type FunnelData } from '@/utils/trpc';
 import { FunnelDialog } from './funnel-dialog';
+import { buildFunnelStepUsersSearch } from './funnel-utils';
 
 interface Props {
   projectId: string;
   funnel: FunnelData;
   activeUsersVisible: boolean;
   filterConfig: IFilterConfig;
+  timespan: TimeSpan;
+  startDate?: string;
+  endDate?: string;
 }
 
-export const FunnelCard = ({ projectId, funnel, activeUsersVisible, filterConfig }: Props) => {
+export const FunnelCard = ({
+  projectId,
+  funnel,
+  activeUsersVisible,
+  filterConfig,
+  timespan,
+  startDate,
+  endDate,
+}: Props) => {
   const funnelSteps = funnel.stepResults;
   const activeUsers = funnelSteps[0].users;
   const firstStepUsers = activeUsersVisible ? activeUsers : funnelSteps[1].users;
   const lastStepUsers = funnelSteps[funnelSteps.length - 1].users;
   const completedPercentage = (lastStepUsers / firstStepUsers) * 100 || 0;
 
-  // Create filter config for users who completed the last step
+  // Create search params for users who completed the last step
   const lastStepIndex = funnelSteps.length - 2; // -2 because first step is "Active Users"
-  const usersFilterConfig: IFilterConfig = {
-    filters: [
-      {
-        type: 'funnel',
-        id: funnel.id,
-        step: lastStepIndex,
-        operator: 'completed',
-      },
-    ],
-    operator: 'and',
-  };
+  const usersSearch = buildFunnelStepUsersSearch({
+    funnelId: funnel.id,
+    stepIndex: lastStepIndex,
+    timespan,
+    startDate,
+    endDate,
+    filterConfig,
+  });
 
   const utils = trpc.useUtils();
   const { mutate: deleteFunnel, isLoading } = trpc.funnels.delete.useMutation({
@@ -211,7 +221,7 @@ export const FunnelCard = ({ projectId, funnel, activeUsersVisible, filterConfig
         <Flex align="center" gap={2.5}>
           <Tooltip content="View users who completed this funnel">
             <IconButton asChild variant="surface" size="sm" boxShadow="xs">
-              <Link to="/p/$projectId/users" params={{ projectId }} search={{ f: usersFilterConfig }}>
+              <Link to="/p/$projectId/users" params={{ projectId }} search={usersSearch}>
                 <Icon as={TbUsers} />
               </Link>
             </IconButton>

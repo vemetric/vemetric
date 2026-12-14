@@ -150,6 +150,7 @@ describe('GET /api/v1/funnels', () => {
           id: '550e8400-e29b-41d4-a716-446655440000',
           name: 'Signup Funnel',
           icon: 'rocket',
+          conversionWindow: '30days',
           steps: [
             {
               id: 'step_1',
@@ -254,6 +255,7 @@ describe('GET /api/v1/funnels', () => {
         id: funnelId,
         name: 'Signup Funnel',
         icon: 'rocket',
+        conversionWindow: '30days',
         steps: [
           {
             id: 'step_1',
@@ -385,5 +387,67 @@ describe('GET /api/v1/funnels', () => {
         message: 'Upgrade to the Professional plan for longer data retention',
       },
     });
+  });
+
+  it('supports query-time conversionWindow override without changing funnel default', async () => {
+    const createdAt = new Date('2026-03-01T10:00:00.000Z');
+    const updatedAt = new Date('2026-03-02T11:30:00.000Z');
+    const funnelId = '550e8400-e29b-41d4-a716-446655440000';
+    const startDateStr = format(subDays(new Date(), 3), 'yyyy-MM-dd');
+    const endDateStr = format(subDays(new Date(), 2), 'yyyy-MM-dd');
+
+    mockValidApiKey();
+    findById.mockResolvedValueOnce({
+      id: funnelId,
+      projectId: '100',
+      name: 'Signup Funnel',
+      icon: 'rocket',
+      conversionWindow: '30days',
+      steps: [
+        {
+          id: 'step_1',
+          name: 'Signup',
+          filter: { type: 'event', nameFilter: { operator: 'is', value: 'Signup' } },
+        },
+        {
+          id: 'step_2',
+          name: 'Paid',
+          filter: { type: 'event', nameFilter: { operator: 'is', value: 'SubscriptionCreated' } },
+        },
+      ],
+      createdAt,
+      updatedAt,
+    });
+    getFunnelResultsSpy.mockResolvedValueOnce([
+      { funnelStage: 1, userCount: 50 },
+      { funnelStage: 2, userCount: 5 },
+    ]);
+    getActiveUsersSpy.mockResolvedValueOnce(100);
+
+    const app = createPublicApi();
+    const response = await app.request(`/v1/funnels/${funnelId}`, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer vem_abcdefghijklmnopqrstuvwxyz123456',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        dateRange: [startDateStr, endDateStr],
+        conversionWindow: '1year',
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(getFunnelResultsSpy).toHaveBeenCalledWith(
+      BigInt(100),
+      expect.any(Array),
+      expect.any(Date),
+      expect.any(Date),
+      '1year',
+      '',
+    );
+    const body = await response.json();
+    expect(body.query.conversionWindow).toBe('1year');
+    expect(body.funnel.conversionWindow).toBe('30days');
   });
 });

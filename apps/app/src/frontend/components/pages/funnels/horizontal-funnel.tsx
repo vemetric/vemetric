@@ -1,5 +1,6 @@
 import { Flex, Box, Text, Grid, Icon, Span, IconButton } from '@chakra-ui/react';
 import { Link } from '@tanstack/react-router';
+import type { TimeSpan } from '@vemetric/common/charts/timespans';
 import type { IFilterConfig } from '@vemetric/common/filters';
 import { formatNumber, formatPercentage } from '@vemetric/common/math';
 import { motion } from 'motion/react';
@@ -7,6 +8,7 @@ import { useState } from 'react';
 import { TbArrowNarrowRight, TbUserSquareRounded, TbUsers } from 'react-icons/tb';
 import SimpleBar from 'simplebar-react';
 import { Tooltip } from '@/components/ui/tooltip';
+import { buildFunnelStepUsersSearch } from './funnel-utils';
 
 const COLUMN_WIDTH = 303;
 const BAR_HEIGHT = 380;
@@ -17,10 +19,14 @@ interface Props {
   funnelSteps: Array<{ name: string; users: number }>;
   projectId: string;
   funnelId: string;
+  timespan: TimeSpan;
+  startDate?: string;
+  endDate?: string;
+  filterConfig?: IFilterConfig;
 }
 
 export const HorizontalFunnel = (props: Props) => {
-  const { activeUsersVisible, funnelSteps, projectId, funnelId } = props;
+  const { activeUsersVisible, funnelSteps, projectId, funnelId, timespan, startDate, endDate, filterConfig } = props;
 
   const [leftOverlayOpacity, setLeftOverlayOpacity] = useState(0);
   const [rightOverlayOpacity, setRightOverlayOpacity] = useState(1);
@@ -188,20 +194,17 @@ export const HorizontalFunnel = (props: Props) => {
             const convertedUsersPercentage = (step.users / previousUsers) * 100 || 0;
             const lostUsersPercentage = (lostUsers / previousUsers) * 100 || 0;
 
-            // Create filter config for users who completed this step
+            // Create search params for users who completed this step (preserving active timespan & filters)
             const stepIndex = index - 1; // -1 because first step is "Active Users"
-            const usersFilterConfig: IFilterConfig | undefined = !isUserStep
-              ? {
-                  filters: [
-                    {
-                      type: 'funnel',
-                      id: funnelId,
-                      step: stepIndex,
-                      operator: 'completed',
-                    },
-                  ],
-                  operator: 'and',
-                }
+            const usersSearch = !isUserStep
+              ? buildFunnelStepUsersSearch({
+                  funnelId,
+                  stepIndex,
+                  timespan,
+                  startDate,
+                  endDate,
+                  filterConfig,
+                })
               : undefined;
 
             return (
@@ -242,10 +245,10 @@ export const HorizontalFunnel = (props: Props) => {
                       <Text fontWeight="semibold" textAlign="center">
                         {step.name}
                       </Text>
-                      {!isUserStep && usersFilterConfig && (
+                      {!isUserStep && usersSearch && (
                         <Tooltip content="View users who completed this step">
                           <IconButton asChild variant="surface" size="2xs">
-                            <Link to="/p/$projectId/users" params={{ projectId }} search={{ f: usersFilterConfig }}>
+                            <Link to="/p/$projectId/users" params={{ projectId }} search={usersSearch}>
                               <Icon as={TbUsers} />
                             </Link>
                           </IconButton>

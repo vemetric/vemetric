@@ -1,4 +1,4 @@
-import { Badge, Button, createListCollection, Flex, Icon, Select, Text, useSelectContext } from '@chakra-ui/react';
+import { Badge, Box, Button, createListCollection, Flex, Icon, Select, Text, useSelectContext } from '@chakra-ui/react';
 import {
   FUNNEL_CONVERSION_WINDOW_DATA,
   FUNNEL_CONVERSION_WINDOWS,
@@ -91,18 +91,20 @@ export const ConversionWindowOverrideMenu = ({ value, savedValue, onChange }: Co
             : 'Conversion window (max time from Step 1 to final step)'
         }
       >
-        <MenuTrigger asChild>
-          <Button
-            variant="surface"
-            size={{ base: 'xs', md: 'sm' }}
-            colorPalette={isOverridden ? 'purple' : undefined}
-            px={2.5}
-          >
-            <Icon as={TbClock} />
-            <Text>{label}</Text>
-            <Icon as={TbChevronDown} opacity={0.7} />
-          </Button>
-        </MenuTrigger>
+        <Box display="inline-flex">
+          <MenuTrigger asChild>
+            <Button
+              variant="surface"
+              size={{ base: 'xs', md: 'sm' }}
+              colorPalette={isOverridden ? 'purple' : undefined}
+              px={2.5}
+            >
+              <Icon as={TbClock} />
+              <Text>{label}</Text>
+              <Icon as={TbChevronDown} opacity={0.7} />
+            </Button>
+          </MenuTrigger>
+        </Box>
       </Tooltip>
       <MenuContent minW="190px">
         <MenuRadioItemGroup value={value} onValueChange={({ value: next }) => onChange(next as FunnelConversionWindow)}>

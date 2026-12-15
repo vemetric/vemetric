@@ -1,4 +1,5 @@
 import type { McpServer, ToolAnnotations } from '@modelcontextprotocol/server';
+import { DEFAULT_FUNNEL_CONVERSION_WINDOW } from '@vemetric/common/funnel';
 import { z } from 'zod';
 import { listCallerProjects, type McpCaller } from './caller';
 import { getConnectedAppsUrl } from './errors';
@@ -389,7 +390,7 @@ export function registerTools(server: McpServer, caller: McpCaller) {
         const { period, funnel, results } = await getFunnelResults(ctx, input.funnelId, input);
         return {
           period,
-          conversionWindow: input.conversionWindow ?? funnel.conversionWindow,
+          conversionWindow: input.conversionWindow ?? DEFAULT_FUNNEL_CONVERSION_WINDOW,
           funnel,
           results,
         };

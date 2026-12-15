@@ -5,8 +5,8 @@ import { apiDateRangeSchema, apiTimestampSchema, checkDateRangeOrder } from './c
 
 export const apiFunnelConversionWindowSchema = z.enum(FUNNEL_CONVERSION_WINDOWS).openapi({
   description:
-    'Maximum time allowed from Step 1 to the final step (`1hr`, `1day`, `7days`, `14days`, `30days`, `90days`, `180days`, `1year`, or `unlimited`).',
-  example: '30days',
+    'Maximum time allowed from Step 1 to the final step within the selected `dateRange` (`unlimited`, `1hr`, `1day`, `7days`, `14days`, `30days`, `90days`, `180days`, or `1year`). Defaults to `unlimited`.',
+  example: 'unlimited',
 });
 
 export const funnelIdSchema = z.string().openapi({
@@ -43,9 +43,6 @@ const funnelSchema = z.object({
     description: 'Optional funnel icon.',
     example: '🚀',
   }),
-  conversionWindow: apiFunnelConversionWindowSchema.openapi({
-    description: 'Configured conversion window for this funnel.',
-  }),
   steps: z.array(apiFunnelStepSchema).openapi({
     description: 'Ordered funnel steps.',
   }),
@@ -69,7 +66,8 @@ export const funnelResultsRequestSchema = z
   .object({
     dateRange: apiDateRangeSchema,
     conversionWindow: apiFunnelConversionWindowSchema.optional().openapi({
-      description: 'Optional query-time conversion window override. Defaults to the funnel setting.',
+      description:
+        'Optional maximum conversion window from Step 1 to the final step within `dateRange`. Defaults to `unlimited`.',
     }),
     filters: z
       .array(apiFilterSchema)
@@ -118,7 +116,7 @@ export const funnelResultsResponseSchema = z.object({
         description: 'Echo of the incoming `dateRange` request field.',
       }),
       conversionWindow: apiFunnelConversionWindowSchema.optional().openapi({
-        description: 'Echo of the incoming `conversionWindow` override, when provided.',
+        description: 'Echo of the incoming `conversionWindow` request field, when provided.',
       }),
       filters: z.array(apiFilterSchema).optional().openapi({
         description: 'Echo of the incoming `filters` request field.',

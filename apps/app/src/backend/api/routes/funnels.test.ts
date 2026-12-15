@@ -150,7 +150,6 @@ describe('GET /api/v1/funnels', () => {
           id: '550e8400-e29b-41d4-a716-446655440000',
           name: 'Signup Funnel',
           icon: 'rocket',
-          conversionWindow: '30days',
           steps: [
             {
               id: 'step_1',
@@ -255,7 +254,6 @@ describe('GET /api/v1/funnels', () => {
         id: funnelId,
         name: 'Signup Funnel',
         icon: 'rocket',
-        conversionWindow: '30days',
         steps: [
           {
             id: 'step_1',
@@ -389,7 +387,7 @@ describe('GET /api/v1/funnels', () => {
     });
   });
 
-  it('supports query-time conversionWindow override without changing funnel default', async () => {
+  it('supports optional query-time conversionWindow parameter', async () => {
     const createdAt = new Date('2026-03-01T10:00:00.000Z');
     const updatedAt = new Date('2026-03-02T11:30:00.000Z');
     const funnelId = '550e8400-e29b-41d4-a716-446655440000';
@@ -402,7 +400,6 @@ describe('GET /api/v1/funnels', () => {
       projectId: '100',
       name: 'Signup Funnel',
       icon: 'rocket',
-      conversionWindow: '30days',
       steps: [
         {
           id: 'step_1',
@@ -433,7 +430,7 @@ describe('GET /api/v1/funnels', () => {
       },
       body: JSON.stringify({
         dateRange: [startDateStr, endDateStr],
-        conversionWindow: '1year',
+        conversionWindow: '7days',
       }),
     });
 
@@ -443,11 +440,10 @@ describe('GET /api/v1/funnels', () => {
       expect.any(Array),
       expect.any(Date),
       expect.any(Date),
-      '1year',
+      '7days',
       '',
     );
     const body = await response.json();
-    expect(body.query.conversionWindow).toBe('1year');
-    expect(body.funnel.conversionWindow).toBe('30days');
+    expect(body.query.conversionWindow).toBe('7days');
   });
 });

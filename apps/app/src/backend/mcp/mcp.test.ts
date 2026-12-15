@@ -687,14 +687,13 @@ describe('MCP server', () => {
       expect(result.structuredContent).not.toHaveProperty('sessions');
     });
 
-    it('passes conversionWindow override in get_funnel_results', async () => {
+    it('passes optional conversionWindow in get_funnel_results', async () => {
       const funnelId = '550e8400-e29b-41d4-a716-446655440000';
       (findFunnelByIdMock as Mock).mockResolvedValue({
         id: funnelId,
         projectId: shop.id,
         name: 'Upgrade Funnel',
         icon: null,
-        conversionWindow: '30days',
         steps: [
           { id: 'step-1', name: 'Signup', filter: { type: 'event', nameFilter: { operator: 'is', value: 'Signup' } } },
           {
@@ -715,7 +714,7 @@ describe('MCP server', () => {
 
       const result = await client.callTool({
         name: 'get_funnel_results',
-        arguments: { projectId: shop.id, funnelId, dateRange: '30days', conversionWindow: 'unlimited' },
+        arguments: { projectId: shop.id, funnelId, dateRange: '30days', conversionWindow: '7days' },
       });
 
       expect(result.isError).toBeFalsy();
@@ -724,12 +723,11 @@ describe('MCP server', () => {
         expect.any(Array),
         expect.any(Date),
         undefined,
-        'unlimited',
+        '7days',
         '',
       );
       expect(result.structuredContent).toMatchObject({
-        conversionWindow: 'unlimited',
-        funnel: { conversionWindow: '30days' },
+        conversionWindow: '7days',
         results: { conversionRate: 25 },
       });
     });

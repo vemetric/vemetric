@@ -355,10 +355,10 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
     expect(Number((await rawCount.json<{ count: string }>())[0]?.count ?? -1)).toBe(1);
   }, 30_000);
 
-  it('evaluates funnel cohort entry in [startDate, endDate) with conversion window lookahead', async () => {
+  it('evaluates funnels strictly within [startDate, endDate) with unlimited default and optional finite windows', async () => {
     const bob = BigInt('18446744073709551005');
-    // Alice signs up in Jan and subscribes 60 days later in March.
-    // Bob signs up in Feb (outside Jan cohort) and subscribes in March.
+    // Alice signs up in Jan and subscribes 60 days later in March (inside [Jan 1, Apr 1)).
+    // Bob signs up in Jan and subscribes in April (outside [Jan 1, Apr 1)).
     await clickhouseEvent.insert([
       makeEvent({
         id: 'alice-signup',
@@ -379,14 +379,14 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
         userId: bob,
         isPageView: false,
         name: 'Signup',
-        createdAt: '2026-02-15 10:00:00.000',
+        createdAt: '2026-01-15 10:00:00.000',
       }),
       makeEvent({
         id: 'bob-sub',
         userId: bob,
         isPageView: false,
         name: 'SubscriptionCreated',
-        createdAt: '2026-03-01 10:00:00.000',
+        createdAt: '2026-04-05 10:00:00.000',
       }),
     ]);
 
@@ -403,21 +403,17 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
       },
     ];
     const startDate = new Date(Date.UTC(2026, 0, 1));
-    const endDate = new Date(Date.UTC(2026, 1, 1));
+    const endDate = new Date(Date.UTC(2026, 3, 1));
 
-    // 7-day window drops Alice's 60-day conversion; Bob is excluded because Step 1 was after endDate.
+    // Default (unlimited) captures Alice's 60-day conversion inside [Jan 1, Apr 1); Bob's April sub is outside endDate.
+    expect(await clickhouseEvent.getFunnelResults(projectId, steps, startDate, endDate)).toEqual([
+      { funnelStage: 1, userCount: 2 },
+      { funnelStage: 2, userCount: 1 },
+    ]);
+
+    // Narrowing to 7 days drops Alice's 60-day conversion.
     expect(await clickhouseEvent.getFunnelResults(projectId, steps, startDate, endDate, '7days')).toEqual([
-      { funnelStage: 1, userCount: 1 },
-    ]);
-
-    // 1-year and unlimited windows capture Alice's 60-day lookahead conversion without letting Bob enter the Jan cohort.
-    expect(await clickhouseEvent.getFunnelResults(projectId, steps, startDate, endDate, '1year')).toEqual([
-      { funnelStage: 1, userCount: 1 },
-      { funnelStage: 2, userCount: 1 },
-    ]);
-    expect(await clickhouseEvent.getFunnelResults(projectId, steps, startDate, endDate, 'unlimited')).toEqual([
-      { funnelStage: 1, userCount: 1 },
-      { funnelStage: 2, userCount: 1 },
+      { funnelStage: 1, userCount: 2 },
     ]);
   });
 });

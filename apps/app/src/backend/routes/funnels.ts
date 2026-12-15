@@ -4,7 +4,6 @@ import {
   DEFAULT_FUNNEL_CONVERSION_WINDOW,
   funnelConversionWindowSchema,
   funnelStepSchema,
-  normalizeFunnelConversionWindow,
   type FunnelStep,
 } from '@vemetric/common/funnel';
 import { clickhouseEvent, getUserFilterQueries } from 'clickhouse';
@@ -20,7 +19,6 @@ const upsertFunnelSchema = z.object({
   name: z.string().min(1, 'Funnel name is required'),
   steps: z.array(funnelStepSchema).min(1, 'At least one step is required'),
   icon: z.string().nullable(),
-  conversionWindow: funnelConversionWindowSchema.optional(),
 });
 
 export const funnelsRouter = router({
@@ -44,14 +42,13 @@ export const funnelsRouter = router({
       const funnelsWithResults = await Promise.all(
         funnels.map(async (funnel) => {
           const steps = funnel.steps as FunnelStep[];
-          const conversionWindow = normalizeFunnelConversionWindow(funnel.conversionWindow);
 
           const funnelResults = await clickhouseEvent.getFunnelResults(
             projectId,
             steps,
             startDate,
             endDate,
-            conversionWindow,
+            undefined,
             filterQueries,
           );
 
@@ -63,7 +60,6 @@ export const funnelsRouter = router({
 
           return {
             ...funnel,
-            conversionWindow,
             steps,
             stepResults,
           };
@@ -88,17 +84,12 @@ export const funnelsRouter = router({
       throw new TRPCError({ code: 'NOT_FOUND', message: 'Funnel not found' });
     }
 
-    return {
-      funnel: {
-        ...funnel,
-        conversionWindow: normalizeFunnelConversionWindow(funnel.conversionWindow),
-      },
-    };
+    return { funnel };
   }),
 
   upsert: projectProcedure.input(upsertFunnelSchema).mutation(async (opts) => {
     const {
-      input: { id, name, steps, icon, conversionWindow },
+      input: { id, name, steps, icon },
       ctx: { user, project },
     } = opts;
 
@@ -108,13 +99,8 @@ export const funnelsRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Funnel not found' });
       }
 
-      // Update existing funnel (only overwrite conversionWindow when explicitly provided)
-      const funnel = await dbFunnel.update(id, {
-        name,
-        steps,
-        icon,
-        ...(conversionWindow !== undefined ? { conversionWindow } : {}),
-      });
+      // Update existing funnel
+      const funnel = await dbFunnel.update(id, { name, steps, icon });
 
       try {
         await vemetric.trackEvent('FunnelUpdated', {
@@ -139,7 +125,6 @@ export const funnelsRouter = router({
         projectId: project.id,
         steps,
         icon,
-        conversionWindow: conversionWindow ?? DEFAULT_FUNNEL_CONVERSION_WINDOW,
       });
 
       try {
@@ -209,8 +194,7 @@ export const funnelsRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Funnel not found' });
       }
 
-      const effectiveConversionWindow =
-        conversionWindowOverride ?? normalizeFunnelConversionWindow(funnel.conversionWindow);
+      const effectiveConversionWindow = conversionWindowOverride ?? DEFAULT_FUNNEL_CONVERSION_WINDOW;
       const funnelsData = await getFilterFunnelsData(project.id, filterConfig);
       const { filterQueries } = getUserFilterQueries({ filterConfig, projectId, startDate, endDate, funnelsData });
 

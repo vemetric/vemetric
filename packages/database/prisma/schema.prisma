@@ -507,14 +507,13 @@ model FailedQueueJob {
 }
 
 model Funnel {
-  id               String   @id @default(uuid())
-  name             String   @db.VarChar
-  projectId        String
-  steps            Json
-  icon             String?  @db.VarChar
-  conversionWindow String   @default("30days") @db.VarChar
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id        String   @id @default(uuid())
+  name      String   @db.VarChar
+  projectId String
+  steps     Json
+  icon      String?  @db.VarChar
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 

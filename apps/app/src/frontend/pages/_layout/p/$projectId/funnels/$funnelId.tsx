@@ -14,9 +14,8 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { getTimespanRefetchInterval } from '@vemetric/common/charts/timespans';
 import { filterConfigSchema } from '@vemetric/common/filters';
 import {
-  FUNNEL_CONVERSION_WINDOW_DATA,
+  DEFAULT_FUNNEL_CONVERSION_WINDOW,
   funnelConversionWindowSchema,
-  normalizeFunnelConversionWindow,
   type FunnelConversionWindow,
 } from '@vemetric/common/funnel';
 import { AnimatePresence, motion } from 'motion/react';
@@ -31,7 +30,7 @@ import { FilterControls } from '@/components/filter/filter-controls';
 import { FilterSkeletons } from '@/components/filter/filter-skeletons';
 import { PageDotBackground } from '@/components/page-dot-background';
 import { ActiveUsersButton } from '@/components/pages/funnels/active-users-button';
-import { ConversionWindowOverrideMenu } from '@/components/pages/funnels/conversion-window-select';
+import { ConversionWindowInlineMenu } from '@/components/pages/funnels/conversion-window-select';
 import { FunnelDialog } from '@/components/pages/funnels/funnel-dialog';
 import { FunnelSkeleton } from '@/components/pages/funnels/funnel-skeleton';
 import { formatFunnelCohortDateRange } from '@/components/pages/funnels/funnel-utils';
@@ -123,15 +122,14 @@ function RouteComponent() {
   );
   const isResultsLoading = _isResultsLoading || !funnelResults;
 
-  const savedConversionWindow = normalizeFunnelConversionWindow(funnelData?.funnel?.conversionWindow);
-  const effectiveConversionWindow = conversionWindowOverride ?? savedConversionWindow;
+  const effectiveConversionWindow = conversionWindowOverride ?? DEFAULT_FUNNEL_CONVERSION_WINDOW;
   const handleConversionWindowChange = (nextWindow: FunnelConversionWindow) => {
     navigate({
       resetScroll: false,
       params: (prev) => prev,
       search: (prev) => ({
         ...prev,
-        w: nextWindow === savedConversionWindow ? undefined : nextWindow,
+        w: nextWindow === DEFAULT_FUNNEL_CONVERSION_WINDOW ? undefined : nextWindow,
       }),
     });
   };
@@ -226,7 +224,6 @@ function RouteComponent() {
   const firstStepName = funnelSteps[1]?.name || 'Step 1';
   const hasMultipleSteps = funnelSteps.length > 2;
   const cohortDateRange = funnelResults.period ? formatFunnelCohortDateRange(funnelResults.period, timespan) : '';
-  const windowLabel = FUNNEL_CONVERSION_WINDOW_DATA[effectiveConversionWindow].label;
 
   return (
     <FilterContextProvider
@@ -292,11 +289,6 @@ function RouteComponent() {
                   </ConfirmPopover>
                 </Flex>
                 <Box w="1px" h="26px" bg="gray.muted" />
-                <ConversionWindowOverrideMenu
-                  value={effectiveConversionWindow}
-                  savedValue={savedConversionWindow}
-                  onChange={handleConversionWindowChange}
-                />
                 <TimespanSelect from="/_layout/p/$projectId/funnels/$funnelId" />
               </Flex>
             </Flex>
@@ -304,7 +296,7 @@ function RouteComponent() {
               <FilterContainer filterConfig={filterConfig} from="/p/$projectId/funnels/$funnelId" />
             </Box>
             {cohortDateRange && (
-              <Flex align="center" gap={1.5} mb={4} color="fg.muted" fontSize="xs">
+              <Flex align="center" flexWrap="wrap" gap={1.5} mb={4} color="fg.muted" fontSize="xs">
                 <Icon as={TbInfoCircle} flexShrink={0} />
                 <Text>
                   Users who completed{' '}
@@ -315,30 +307,14 @@ function RouteComponent() {
                   <Text as="span" fontWeight="medium" color="fg">
                     {cohortDateRange}
                   </Text>
-                  {hasMultipleSteps ? (
-                    effectiveConversionWindow === 'unlimited' ? (
-                      <>
-                        {' '}
-                        and converted at{' '}
-                        <Text as="span" fontWeight="medium" color="fg">
-                          any time
-                        </Text>
-                        .
-                      </>
-                    ) : (
-                      <>
-                        {' '}
-                        and converted within{' '}
-                        <Text as="span" fontWeight="medium" color="fg">
-                          {windowLabel}
-                        </Text>
-                        .
-                      </>
-                    )
-                  ) : (
-                    '.'
-                  )}
+                  {hasMultipleSteps ? ' and converted' : '.'}
                 </Text>
+                {hasMultipleSteps && (
+                  <ConversionWindowInlineMenu
+                    value={effectiveConversionWindow}
+                    onChange={handleConversionWindowChange}
+                  />
+                )}
               </Flex>
             )}
           </>

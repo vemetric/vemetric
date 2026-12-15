@@ -16,7 +16,6 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { useFunnelForm } from '@/hooks/funnels/use-funnel-form';
-import { ConversionWindowSelect } from './conversion-window-select';
 import { FunnelStepBuilder } from './funnel-step-builder';
 
 interface FunnelDialogProps {
@@ -37,8 +36,6 @@ export const FunnelDialog = ({ funnelId, children }: FunnelDialogProps) => {
     setFunnelIcon,
     steps,
     setSteps,
-    conversionWindow,
-    setConversionWindow,
     onSubmit,
     isEditMode,
     isLoadingFunnel,
@@ -102,16 +99,6 @@ export const FunnelDialog = ({ funnelId, children }: FunnelDialogProps) => {
                   disabled={isSubmitting || isLoadingFunnel}
                 />
               </Flex>
-            </Field.Root>
-
-            <Field.Root>
-              <Field.Label>Conversion Window</Field.Label>
-              <ConversionWindowSelect
-                value={conversionWindow}
-                onChange={setConversionWindow}
-                disabled={isSubmitting || isLoadingFunnel}
-              />
-              <Field.HelperText>Maximum time a user has to complete the funnel after Step 1.</Field.HelperText>
             </Field.Root>
 
             <FunnelStepBuilder steps={steps} onChange={setSteps} disabled={isSubmitting || isLoadingFunnel} />

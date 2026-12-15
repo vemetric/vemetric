@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { eventFilterSchema, pageFilterSchema } from './filters';
 
 export const FUNNEL_CONVERSION_WINDOWS = [
+  'unlimited',
   '1hr',
   '1day',
   '7days',
@@ -10,28 +11,27 @@ export const FUNNEL_CONVERSION_WINDOWS = [
   '90days',
   '180days',
   '1year',
-  'unlimited',
 ] as const;
 
 export type FunnelConversionWindow = (typeof FUNNEL_CONVERSION_WINDOWS)[number];
 
-export const DEFAULT_FUNNEL_CONVERSION_WINDOW: FunnelConversionWindow = '30days';
+export const DEFAULT_FUNNEL_CONVERSION_WINDOW: FunnelConversionWindow = 'unlimited';
 
 export const funnelConversionWindowSchema = z.enum(FUNNEL_CONVERSION_WINDOWS);
 
 export const FUNNEL_CONVERSION_WINDOW_DATA: Record<
   FunnelConversionWindow,
-  { label: string; shortLabel: string; seconds: number | null }
+  { label: string; inlineLabel: string; seconds: number | null }
 > = {
-  '1hr': { label: '1 hour', shortLabel: '1h', seconds: 60 * 60 },
-  '1day': { label: '1 day', shortLabel: '1d', seconds: 24 * 60 * 60 },
-  '7days': { label: '7 days', shortLabel: '7d', seconds: 7 * 24 * 60 * 60 },
-  '14days': { label: '14 days', shortLabel: '14d', seconds: 14 * 24 * 60 * 60 },
-  '30days': { label: '30 days', shortLabel: '30d', seconds: 30 * 24 * 60 * 60 },
-  '90days': { label: '90 days', shortLabel: '90d', seconds: 90 * 24 * 60 * 60 },
-  '180days': { label: '180 days', shortLabel: '180d', seconds: 180 * 24 * 60 * 60 },
-  '1year': { label: '1 year', shortLabel: '1y', seconds: 365 * 24 * 60 * 60 },
-  unlimited: { label: 'Unlimited', shortLabel: 'Unlimited', seconds: null },
+  unlimited: { label: 'Unlimited', inlineLabel: 'at any time', seconds: null },
+  '1hr': { label: '1 hour', inlineLabel: 'within 1 hour', seconds: 60 * 60 },
+  '1day': { label: '1 day', inlineLabel: 'within 1 day', seconds: 24 * 60 * 60 },
+  '7days': { label: '7 days', inlineLabel: 'within 7 days', seconds: 7 * 24 * 60 * 60 },
+  '14days': { label: '14 days', inlineLabel: 'within 14 days', seconds: 14 * 24 * 60 * 60 },
+  '30days': { label: '30 days', inlineLabel: 'within 30 days', seconds: 30 * 24 * 60 * 60 },
+  '90days': { label: '90 days', inlineLabel: 'within 90 days', seconds: 90 * 24 * 60 * 60 },
+  '180days': { label: '180 days', inlineLabel: 'within 180 days', seconds: 180 * 24 * 60 * 60 },
+  '1year': { label: '1 year', inlineLabel: 'within 1 year', seconds: 365 * 24 * 60 * 60 },
 };
 
 export function normalizeFunnelConversionWindow(value?: string | null): FunnelConversionWindow {

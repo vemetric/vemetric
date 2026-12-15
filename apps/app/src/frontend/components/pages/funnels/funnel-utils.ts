@@ -1,6 +1,31 @@
 import type { TimeSpan } from '@vemetric/common/charts/timespans';
 import type { IFilterConfig, IFunnelFilter } from '@vemetric/common/filters';
-import { format, isSameDay, isSameYear } from 'date-fns';
+import { format, isSameDay } from 'date-fns';
+
+const utcMonthDayFormatter = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
+
+const utcMonthDayYearFormatter = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
+function isSameUtcDay(a: Date, b: Date): boolean {
+  return (
+    a.getUTCFullYear() === b.getUTCFullYear() &&
+    a.getUTCMonth() === b.getUTCMonth() &&
+    a.getUTCDate() === b.getUTCDate()
+  );
+}
+
+function isSameUtcYear(a: Date, b: Date): boolean {
+  return a.getUTCFullYear() === b.getUTCFullYear();
+}
 
 export function buildFunnelStepUsersSearch(options: {
   funnelId: string;
@@ -28,10 +53,15 @@ export function buildFunnelStepUsersSearch(options: {
       filter.operator === 'completed',
   );
 
-  const mergedFilterConfig: IFilterConfig = {
-    filters: alreadyHasStepFilter ? existingFilters : [...existingFilters, funnelStepFilter],
-    operator: 'and',
-  };
+  const mergedFilterConfig: IFilterConfig = alreadyHasStepFilter
+    ? {
+        filters: existingFilters,
+        operator: filterConfig?.operator ?? 'and',
+      }
+    : {
+        filters: [...existingFilters, funnelStepFilter],
+        operator: 'and',
+      };
 
   return {
     t: timespan,
@@ -58,16 +88,18 @@ export function formatFunnelCohortDateRange(period: { from: string; to: string }
     return `${format(fromDate, 'MMM d, HH:mm')} – ${format(toDate, 'MMM d, HH:mm')}`;
   }
 
-  if (isSameDay(fromDate, toDate)) {
-    return isSameYear(fromDate, now) ? format(fromDate, 'MMM d') : format(fromDate, 'MMM d, yyyy');
+  if (isSameUtcDay(fromDate, toDate)) {
+    return isSameUtcYear(fromDate, now)
+      ? utcMonthDayFormatter.format(fromDate)
+      : utcMonthDayYearFormatter.format(fromDate);
   }
 
-  if (isSameYear(fromDate, toDate)) {
-    if (isSameYear(fromDate, now)) {
-      return `${format(fromDate, 'MMM d')} – ${format(toDate, 'MMM d')}`;
+  if (isSameUtcYear(fromDate, toDate)) {
+    if (isSameUtcYear(fromDate, now)) {
+      return `${utcMonthDayFormatter.format(fromDate)} – ${utcMonthDayFormatter.format(toDate)}`;
     }
-    return `${format(fromDate, 'MMM d')} – ${format(toDate, 'MMM d, yyyy')}`;
+    return `${utcMonthDayFormatter.format(fromDate)} – ${utcMonthDayYearFormatter.format(toDate)}`;
   }
 
-  return `${format(fromDate, 'MMM d, yyyy')} – ${format(toDate, 'MMM d, yyyy')}`;
+  return `${utcMonthDayYearFormatter.format(fromDate)} – ${utcMonthDayYearFormatter.format(toDate)}`;
 }

@@ -20,7 +20,7 @@ const upsertFunnelSchema = z.object({
   name: z.string().min(1, 'Funnel name is required'),
   steps: z.array(funnelStepSchema).min(1, 'At least one step is required'),
   icon: z.string().nullable(),
-  conversionWindow: funnelConversionWindowSchema.default(DEFAULT_FUNNEL_CONVERSION_WINDOW),
+  conversionWindow: funnelConversionWindowSchema.optional(),
 });
 
 export const funnelsRouter = router({
@@ -108,8 +108,13 @@ export const funnelsRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Funnel not found' });
       }
 
-      // Update existing funnel
-      const funnel = await dbFunnel.update(id, { name, steps, icon, conversionWindow });
+      // Update existing funnel (only overwrite conversionWindow when explicitly provided)
+      const funnel = await dbFunnel.update(id, {
+        name,
+        steps,
+        icon,
+        ...(conversionWindow !== undefined ? { conversionWindow } : {}),
+      });
 
       try {
         await vemetric.trackEvent('FunnelUpdated', {
@@ -134,7 +139,7 @@ export const funnelsRouter = router({
         projectId: project.id,
         steps,
         icon,
-        conversionWindow,
+        conversionWindow: conversionWindow ?? DEFAULT_FUNNEL_CONVERSION_WINDOW,
       });
 
       try {

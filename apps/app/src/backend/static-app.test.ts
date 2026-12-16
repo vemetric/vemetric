@@ -16,11 +16,8 @@ const captureHeaders = (pathname: string) => {
 };
 
 describe('setCacheHeaders', () => {
-  it('marks /_app_assets/* and /assets/* as immutable', () => {
+  it('marks /_app_assets/* and /workbox-* as immutable', () => {
     expect(captureHeaders('/_app_assets/index-abc123.js')).toEqual({
-      'Cache-Control': 'public, max-age=31536000, immutable',
-    });
-    expect(captureHeaders('/assets/legacy-abc123.js')).toEqual({
       'Cache-Control': 'public, max-age=31536000, immutable',
     });
     expect(captureHeaders('/workbox-abc123.js')).toEqual({

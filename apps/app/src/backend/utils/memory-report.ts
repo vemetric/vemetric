@@ -223,7 +223,7 @@ function resolveRoute(method: string, path: string, acceptHeader?: string | null
   }
 
   if (
-    path.startsWith('/assets/') ||
+    path.startsWith('/_app_assets/') ||
     path.startsWith('/workbox-') ||
     path === '/favicon.ico' ||
     path === '/robots.txt' ||

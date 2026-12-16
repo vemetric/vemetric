@@ -1,8 +1,9 @@
 import { Text, AspectRatio, Button, Box, Flex, SimpleGrid, Link, HStack, LinkOverlay } from '@chakra-ui/react';
-import { createFileRoute, Navigate } from '@tanstack/react-router';
+import { createFileRoute } from '@tanstack/react-router';
 import { getTimespanRefetchInterval } from '@vemetric/common/charts/timespans';
 import { filterConfigSchema } from '@vemetric/common/filters';
 import { sourcesSchema } from '@vemetric/common/sources';
+import { useEffect } from 'react';
 import { z } from 'zod';
 import { AddFilterButton } from '@/components/filter/add-filter/add-filter-button';
 import { FilterContainer } from '@/components/filter/filter-container';
@@ -90,8 +91,18 @@ function Page() {
     },
   );
 
-  if (error?.data?.httpStatus === 403) {
-    return <Navigate to="/" />;
+  const isForbidden = error?.data?.httpStatus === 403;
+
+  useEffect(() => {
+    if (isForbidden) {
+      // Full browser navigation so proxied public dashboards on vemetric.com return to the
+      // main domain root rather than rendering the authenticated SPA shell at `/`.
+      window.location.replace('/');
+    }
+  }, [isForbidden]);
+
+  if (isForbidden) {
+    return null;
   }
 
   return (

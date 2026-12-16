@@ -12,6 +12,10 @@ export default defineConfig(({ command, mode }) => {
   Object.assign(process.env, env);
   return {
     envDir: '../../',
+    build: {
+      // Distinct asset prefix so vemetric.com can proxy /public/* + /_app_assets/* without colliding with marketing assets
+      assetsDir: '_app_assets',
+    },
     resolve: {
       dedupe: ['react', 'react-dom'],
     },
@@ -73,8 +77,7 @@ export default defineConfig(({ command, mode }) => {
           navigateFallbackDenylist: API_PREFIXES.map((prefix) => toPathPrefixRegex(prefix)),
           runtimeCaching: [
             {
-              urlPattern: ({ request, url }) =>
-                request.mode === 'navigate' || url.pathname === '/index.html',
+              urlPattern: ({ request, url }) => request.mode === 'navigate' || url.pathname === '/index.html',
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'html',

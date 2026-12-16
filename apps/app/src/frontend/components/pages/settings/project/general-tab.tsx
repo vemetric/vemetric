@@ -14,7 +14,7 @@ import {
   Spinner,
   Icon,
 } from '@chakra-ui/react';
-import { Link as RouterLink, Navigate } from '@tanstack/react-router';
+import { Navigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import {
   TbDashboard,
@@ -39,6 +39,7 @@ import { useCurrentOrganization } from '@/hooks/use-current-organization';
 import { authClient } from '@/utils/auth';
 import { getFaviconUrl } from '@/utils/favicon';
 import { trpc } from '@/utils/trpc';
+import { getPublicDashboardUrl } from '@/utils/url';
 import { InstallationCard } from './installation-card';
 
 interface Props {
@@ -153,6 +154,8 @@ export const ProjectGeneralTab = (props: Props) => {
     return <Navigate to="/" />;
   }
 
+  const publicDashboardUrl = getPublicDashboardUrl(projectSettings.domain);
+
   return (
     <Flex flexDir="column" gap={6}>
       <Card.Root>
@@ -266,10 +269,14 @@ export const ProjectGeneralTab = (props: Props) => {
               <Box borderWidth={1} p={3} rounded="md" bg="bg.subtle" mt={2}>
                 <Text fontSize="sm">Your public dashboard is available at:</Text>
 
-                <Link asChild fontWeight="medium" color="blue.500" target="_blank" rel="noopener noreferrer">
-                  <RouterLink to="/public/$domain" params={{ domain: projectSettings.domain }}>
-                    https://app.vemetric.com/public/{projectSettings.domain}
-                  </RouterLink>
+                <Link
+                  href={publicDashboardUrl}
+                  fontWeight="medium"
+                  color="blue.500"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {publicDashboardUrl}
                 </Link>
               </Box>
             )}

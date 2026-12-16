@@ -11,7 +11,7 @@ import { Toaster } from './components/ui/toaster';
 import { routeTree } from './routeTree.gen';
 import 'simplebar-react/dist/simplebar.min.css';
 import { reloadForNewBuild } from './utils/new-build-reload';
-import { getHubUrl } from './utils/url';
+import { getHubUrl, isPublicDashboardPath } from './utils/url';
 
 const router = createRouter({
   routeTree,
@@ -34,29 +34,33 @@ window.addEventListener('vite:preloadError', () => {
   reloadForNewBuild();
 });
 
-const isMobile =
-  (navigator as any)?.userAgentData?.mobile === true ||
-  (matchMedia('(pointer: coarse)').matches && matchMedia('(max-width: 768px)').matches);
-if (isMobile) {
-  const updateSW = registerSW({
-    immediate: true,
-    onNeedRefresh() {
-      updateSW(true);
-    },
-  });
-} else {
-  // Unregister existing service workers on desktop for faster updates
-  navigator.serviceWorker
-    ?.getRegistrations()
-    .then((registrations) => {
-      for (const registration of registrations) {
-        registration.unregister();
-      }
-    })
-    .catch((err) => {
-      // eslint-disable-next-line no-console
-      console.warn('Failed to unregister service workers:', err);
+// Public dashboards may be proxied under the main domain (vemetric.com/public/*),
+// where registering a root-scoped PWA service worker would intercept marketing/docs routes.
+if (!isPublicDashboardPath()) {
+  const isMobile =
+    (navigator as any)?.userAgentData?.mobile === true ||
+    (matchMedia('(pointer: coarse)').matches && matchMedia('(max-width: 768px)').matches);
+  if (isMobile) {
+    const updateSW = registerSW({
+      immediate: true,
+      onNeedRefresh() {
+        updateSW(true);
+      },
     });
+  } else {
+    // Unregister existing service workers on desktop for faster updates
+    navigator.serviceWorker
+      ?.getRegistrations()
+      .then((registrations) => {
+        for (const registration of registrations) {
+          registration.unregister();
+        }
+      })
+      .catch((err) => {
+        // eslint-disable-next-line no-console
+        console.warn('Failed to unregister service workers:', err);
+      });
+  }
 }
 
 createRoot(document.getElementById('root')!).render(

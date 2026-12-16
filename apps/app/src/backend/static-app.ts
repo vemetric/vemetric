@@ -7,8 +7,8 @@ const applyIndexHtmlCacheHeaders = (c: { header: (name: string, value: string) =
   c.header('X-Frame-Options', 'DENY');
 };
 
-const setCacheHeaders = (pathname: string, c: { header: (name: string, value: string) => void }) => {
-  if (pathname.startsWith('/assets/') || pathname.startsWith('/workbox-')) {
+export const setCacheHeaders = (pathname: string, c: { header: (name: string, value: string) => void }) => {
+  if (pathname.startsWith('/_app_assets/') || pathname.startsWith('/assets/') || pathname.startsWith('/workbox-')) {
     c.header('Cache-Control', 'public, max-age=31536000, immutable');
   } else if (pathname === '/' || pathname === '/index.html') {
     applyIndexHtmlCacheHeaders(c);

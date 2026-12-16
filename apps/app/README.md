@@ -41,7 +41,7 @@ bun run start
 
 Static assets are served from `dist/` by Hono. Cache headers:
 
-- `/assets/*`: `public, max-age=31536000, immutable`
+- `/_app_assets/*`: `public, max-age=31536000, immutable`
 - `/workbox-*`: `public, max-age=31536000, immutable`
 - `index.html`: `no-cache`, `X-Frame-Options: DENY`
 - `sw.js` + `manifest.webmanifest`: `no-cache`

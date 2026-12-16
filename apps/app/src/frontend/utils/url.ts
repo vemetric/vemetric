@@ -31,6 +31,17 @@ export function getHubUrl() {
   return getUrl('hub');
 }
 
+export function isPublicDashboardPath(pathname = location.pathname) {
+  return pathname === '/public' || pathname.startsWith('/public/');
+}
+
+export function getPublicDashboardUrl(domain: string, loc: Pick<Location, 'hostname' | 'origin'> = location) {
+  if (loc.hostname === 'app.vemetric.com' || loc.hostname === 'vemetric.com') {
+    return `https://vemetric.com/public/${domain}`;
+  }
+  return `${loc.origin}/public/${domain}`;
+}
+
 export function formatQueryParams(params: Record<string, any>): string {
   const entries = Object.entries(params);
   if (entries.length === 0) return '';

@@ -8,6 +8,7 @@ import { TbArrowLeft, TbChartFunnel, TbChevronLeft, TbFilter, TbFilterOff, TbUse
 import { isDeepEqual } from 'remeda';
 import { CustomIconStyle } from '@/components/custom-icon-style';
 import { CardBar } from '@/components/pages/dashboard/card-bar';
+import { buildFunnelStepUsersSearch } from '@/components/pages/funnels/funnel-utils';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useFilters } from '@/hooks/use-filters';
@@ -146,12 +147,14 @@ export const FunnelStepsView = ({
                           <Link
                             to="/p/$projectId/users"
                             params={{ projectId: params.projectId }}
-                            search={{
-                              f: {
-                                filters: [newFilter],
-                                operator: 'and',
-                              },
-                            }}
+                            search={buildFunnelStepUsersSearch({
+                              funnelId: funnel?.id || '',
+                              stepIndex: actualIndex,
+                              timespan,
+                              startDate,
+                              endDate,
+                              filterConfig,
+                            })}
                           >
                             <Icon as={TbUsers} />
                           </Link>

@@ -10,6 +10,7 @@ import { isDeepEqual } from 'remeda';
 import { CardIcon } from '@/components/card-icon';
 import { CustomIconStyle } from '@/components/custom-icon-style';
 import { NumberCounter } from '@/components/number-counter';
+import { buildFunnelStepUsersSearch } from '@/components/pages/funnels/funnel-utils';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useFilters } from '@/hooks/use-filters';
@@ -246,9 +247,14 @@ export const FunnelsCard = ({ filterConfig, publicDashboard, activeUsers }: Prop
                                   <Link
                                     to="/p/$projectId/users"
                                     params={{ projectId: params.projectId }}
-                                    search={{
-                                      f: { filters: [newFilter], operator: 'and' },
-                                    }}
+                                    search={buildFunnelStepUsersSearch({
+                                      funnelId: funnel.id,
+                                      stepIndex: funnel.steps.length - 1,
+                                      timespan,
+                                      startDate,
+                                      endDate,
+                                      filterConfig,
+                                    })}
                                   >
                                     <Icon as={TbUsers} />
                                   </Link>

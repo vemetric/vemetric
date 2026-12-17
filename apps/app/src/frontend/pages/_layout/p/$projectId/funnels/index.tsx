@@ -157,6 +157,9 @@ function RouteComponent() {
                       funnel={funnel}
                       activeUsersVisible={activeUsersVisible}
                       filterConfig={filterConfig}
+                      timespan={timespan}
+                      startDate={startDate}
+                      endDate={endDate}
                     />
                   );
                 })}

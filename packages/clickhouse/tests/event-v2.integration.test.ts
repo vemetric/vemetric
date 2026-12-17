@@ -127,9 +127,13 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
     expect(
       (await clickhouseEvent.getLatestEventsByProjectId({ projectId, startDate, endDate })).map((e) => e.id),
     ).toEqual(['retry-ev']);
-    expect(await clickhouseEvent.getUsagePerProject([String(projectId)], new Date(Date.UTC(2026, 8, 4)), new Date(Date.UTC(2026, 8, 5)))).toEqual([
-      { projectId: String(projectId), events: 2 },
-    ]);
+    expect(
+      await clickhouseEvent.getUsagePerProject(
+        [String(projectId)],
+        new Date(Date.UTC(2026, 8, 4)),
+        new Date(Date.UTC(2026, 8, 5)),
+      ),
+    ).toEqual([{ projectId: String(projectId), events: 2 }]);
 
     // Raw aggregate charts settle once ClickHouse merges the part.
     await clickhouseClient.command({ query: 'OPTIMIZE TABLE event_v2 FINAL' });
@@ -242,10 +246,22 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
       { funnelStage: 2, userCount: 1 },
     ]);
     expect(
-      await clickhouseEvent.getUserFunnelProgress(projectId, alice, [{ id: 'f1', name: 'Signup', steps }], startDate, endDate),
+      await clickhouseEvent.getUserFunnelProgress(
+        projectId,
+        alice,
+        [{ id: 'f1', name: 'Signup', steps }],
+        startDate,
+        endDate,
+      ),
     ).toEqual([{ funnelId: 'f1', funnelName: 'Signup', completedStep: 2, totalSteps: 2 }]);
     expect(
-      await clickhouseEvent.getUserFunnelProgress(projectId, anon, [{ id: 'f1', name: 'Signup', steps }], startDate, endDate),
+      await clickhouseEvent.getUserFunnelProgress(
+        projectId,
+        anon,
+        [{ id: 'f1', name: 'Signup', steps }],
+        startDate,
+        endDate,
+      ),
     ).toEqual([]);
 
     // Raw aggregate charts settle to 1 active user once ClickHouse merges the part.
@@ -338,4 +354,66 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
     });
     expect(Number((await rawCount.json<{ count: string }>())[0]?.count ?? -1)).toBe(1);
   }, 30_000);
+
+  it('evaluates funnels strictly within [startDate, endDate) with unlimited default and optional finite windows', async () => {
+    const bob = BigInt('18446744073709551005');
+    // Alice signs up in Jan and subscribes 60 days later in March (inside [Jan 1, Apr 1)).
+    // Bob signs up in Jan and subscribes in April (outside [Jan 1, Apr 1)).
+    await clickhouseEvent.insert([
+      makeEvent({
+        id: 'alice-signup',
+        userId: alice,
+        isPageView: false,
+        name: 'Signup',
+        createdAt: '2026-01-10 10:00:00.000',
+      }),
+      makeEvent({
+        id: 'alice-sub',
+        userId: alice,
+        isPageView: false,
+        name: 'SubscriptionCreated',
+        createdAt: '2026-03-11 10:00:00.000',
+      }),
+      makeEvent({
+        id: 'bob-signup',
+        userId: bob,
+        isPageView: false,
+        name: 'Signup',
+        createdAt: '2026-01-15 10:00:00.000',
+      }),
+      makeEvent({
+        id: 'bob-sub',
+        userId: bob,
+        isPageView: false,
+        name: 'SubscriptionCreated',
+        createdAt: '2026-04-05 10:00:00.000',
+      }),
+    ]);
+
+    const steps = [
+      {
+        id: 'step-1',
+        name: 'Signup',
+        filter: { type: 'event' as const, nameFilter: { operator: 'is' as const, value: 'Signup' } },
+      },
+      {
+        id: 'step-2',
+        name: 'SubscriptionCreated',
+        filter: { type: 'event' as const, nameFilter: { operator: 'is' as const, value: 'SubscriptionCreated' } },
+      },
+    ];
+    const startDate = new Date(Date.UTC(2026, 0, 1));
+    const endDate = new Date(Date.UTC(2026, 3, 1));
+
+    // Default (unlimited) captures Alice's 60-day conversion inside [Jan 1, Apr 1); Bob's April sub is outside endDate.
+    expect(await clickhouseEvent.getFunnelResults(projectId, steps, startDate, endDate)).toEqual([
+      { funnelStage: 1, userCount: 2 },
+      { funnelStage: 2, userCount: 1 },
+    ]);
+
+    // Narrowing to 7 days drops Alice's 60-day conversion.
+    expect(await clickhouseEvent.getFunnelResults(projectId, steps, startDate, endDate, '7days')).toEqual([
+      { funnelStage: 1, userCount: 2 },
+    ]);
+  });
 });

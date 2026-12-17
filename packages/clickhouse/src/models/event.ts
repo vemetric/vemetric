@@ -1,7 +1,7 @@
 import { normalizeCountryCode } from '@vemetric/common/countries';
 import { formatClickhouseDate } from '@vemetric/common/date';
 import type { IEventFilter, IFilterConfig, stringOperatorsSchema } from '@vemetric/common/filters';
-import type { FunnelStep } from '@vemetric/common/funnel';
+import type { FunnelConversionWindow, FunnelStep } from '@vemetric/common/funnel';
 import type { GeoData } from '@vemetric/common/geo';
 import { jsonStringify } from '@vemetric/common/json';
 import type { IUserSortConfig } from '@vemetric/common/sort';
@@ -1066,7 +1066,7 @@ export const clickhouseEvent = {
    * @param steps - Array of funnel steps, each containing either pageview or event criteria
    * @param startDate - Start date for funnel analysis
    * @param endDate - Optional end date for funnel analysis, else it will analyze until now
-   * @param windowHours - Maximum time window between first and last step
+   * @param conversionWindow - Maximum time allowed from Step 1 to the final step within the timeframe (defaults to unlimited)
    * @param filterQueries - Optional filter queries to apply
    */
   getFunnelResults: async (
@@ -1074,7 +1074,7 @@ export const clickhouseEvent = {
     steps: Array<FunnelStep>,
     startDate: Date,
     endDate?: Date,
-    windowHours?: number,
+    conversionWindow?: FunnelConversionWindow,
     filterQueries?: string,
   ) => {
     const stepConditions = buildFunnelStepConditions(steps, projectId);
@@ -1083,7 +1083,7 @@ export const clickhouseEvent = {
       stepConditions,
       startDate,
       endDate,
-      windowHours,
+      conversionWindow,
       filterQueries,
     );
 

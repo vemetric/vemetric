@@ -1,5 +1,5 @@
 import type { z } from '@hono/zod-openapi';
-import type { FunnelStep } from '@vemetric/common/funnel';
+import { DEFAULT_FUNNEL_CONVERSION_WINDOW, type FunnelStep } from '@vemetric/common/funnel';
 import { clickhouseEvent, getUserFilterQueries } from 'clickhouse';
 import { dbFunnel } from 'database';
 import { assertRetentionAllowed, type ApiServiceContext } from './context';
@@ -70,13 +70,15 @@ export async function getFunnelResults(
     funnelsData: funnelsData ?? new Map(),
   });
 
+  const effectiveConversionWindow = payload.conversionWindow ?? DEFAULT_FUNNEL_CONVERSION_WINDOW;
+
   const [funnelResults, activeUsers] = await Promise.all([
     clickhouseEvent.getFunnelResults(
       projectId,
       funnel.steps as FunnelStep[],
       startDate,
       endDate,
-      undefined,
+      effectiveConversionWindow,
       filterQueries,
     ),
     clickhouseEvent.getActiveUsers(projectId, { startDate, endDate, filterQueries }),
@@ -108,6 +110,7 @@ export async function getFunnelResults(
     },
     query: {
       dateRange: payload.dateRange,
+      ...(payload.conversionWindow ? { conversionWindow: payload.conversionWindow } : {}),
       ...(payload.filters ? { filters: payload.filters, filtersOperator: payload.filtersOperator } : {}),
     },
     funnel: mapFunnelForApi({ ...funnel, steps: funnel.steps as FunnelStep[] }),

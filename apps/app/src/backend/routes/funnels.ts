@@ -1,7 +1,11 @@
 import { TRPCError } from '@trpc/server';
 import { filterConfigSchema } from '@vemetric/common/filters';
-import type { FunnelStep } from '@vemetric/common/funnel';
-import { funnelStepSchema } from '@vemetric/common/funnel';
+import {
+  DEFAULT_FUNNEL_CONVERSION_WINDOW,
+  funnelConversionWindowSchema,
+  funnelStepSchema,
+  type FunnelStep,
+} from '@vemetric/common/funnel';
 import { clickhouseEvent, getUserFilterQueries } from 'clickhouse';
 import { dbFunnel } from 'database';
 import { z } from 'zod';
@@ -176,11 +180,12 @@ export const funnelsRouter = router({
       z.object({
         id: z.string(),
         filterConfig: filterConfigSchema,
+        conversionWindow: funnelConversionWindowSchema.optional(),
       }),
     )
     .query(async (opts) => {
       const {
-        input: { id, filterConfig },
+        input: { id, filterConfig, conversionWindow: conversionWindowOverride },
         ctx: { project, projectId, startDate, endDate },
       } = opts;
 
@@ -189,6 +194,7 @@ export const funnelsRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Funnel not found' });
       }
 
+      const effectiveConversionWindow = conversionWindowOverride ?? DEFAULT_FUNNEL_CONVERSION_WINDOW;
       const funnelsData = await getFilterFunnelsData(project.id, filterConfig);
       const { filterQueries } = getUserFilterQueries({ filterConfig, projectId, startDate, endDate, funnelsData });
 
@@ -198,7 +204,7 @@ export const funnelsRouter = router({
           funnel.steps as FunnelStep[],
           startDate,
           endDate,
-          undefined,
+          effectiveConversionWindow,
           filterQueries,
         ),
         clickhouseEvent.getActiveUsers(projectId, { startDate, endDate, filterQueries }),
@@ -207,6 +213,11 @@ export const funnelsRouter = router({
       return {
         funnelResults,
         activeUsers,
+        conversionWindow: effectiveConversionWindow,
+        period: {
+          from: startDate.toISOString(),
+          to: (endDate ?? new Date()).toISOString(),
+        },
       };
     }),
 });

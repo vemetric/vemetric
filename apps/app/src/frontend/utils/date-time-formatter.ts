@@ -1,4 +1,4 @@
-import { formatDistanceStrict, getWeek } from 'date-fns';
+import { format, formatDistanceStrict, getWeek, isSameDay, isSameYear } from 'date-fns';
 import { enUS } from 'date-fns/locale/en-US';
 
 const formatDistanceShortLocale: Record<string, string> = {
@@ -42,12 +42,21 @@ class DateTimeFormatter {
     this.formatDateTimeShort = this.formatDateTimeShort.bind(this);
     this.formatDateTime = this.formatDateTime.bind(this);
     this.formatDate = this.formatDate.bind(this);
+    this.formatDateRange = this.formatDateRange.bind(this);
     this.formatTime = this.formatTime.bind(this);
     this.formatWeek = this.formatWeek.bind(this);
   }
 
   private prepareDate(dateTime: string | Date) {
-    return typeof dateTime === 'string' ? new Date(dateTime.replace(' ', 'T') + 'Z') : dateTime;
+    if (typeof dateTime !== 'string') {
+      return dateTime;
+    }
+    const normalized = dateTime.replace(' ', 'T');
+    return new Date(/(Z|[+-]\d{2}:?\d{2})$/i.test(normalized) ? normalized : `${normalized}Z`);
+  }
+
+  private toUtcCalendarDate(date: Date) {
+    return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
   }
 
   private get monthFormatter() {
@@ -157,12 +166,40 @@ class DateTimeFormatter {
     return this.formatTime(value, true);
   }
 
+  formatDateRange(from: string | Date, to: string | Date, options?: { includeTime?: boolean }) {
+    const fromDate = this.prepareDate(from);
+    const toDate = this.prepareDate(to);
+    if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+      return '';
+    }
+
+    if (options?.includeTime) {
+      if (isSameDay(fromDate, toDate)) {
+        return `${format(fromDate, 'MMM d, HH:mm')} – ${format(toDate, 'HH:mm')}`;
+      }
+      return `${format(fromDate, 'MMM d, HH:mm')} – ${format(toDate, 'MMM d, HH:mm')}`;
+    }
+
+    const fromDay = this.toUtcCalendarDate(fromDate);
+    const toDay = this.toUtcCalendarDate(toDate);
+    const today = this.toUtcCalendarDate(new Date());
+
+    if (isSameDay(fromDay, toDay)) {
+      return format(fromDay, isSameYear(fromDay, today) ? 'MMM d' : 'MMM d, yyyy');
+    }
+
+    if (isSameYear(fromDay, toDay)) {
+      return `${format(fromDay, 'MMM d')} – ${format(toDay, isSameYear(fromDay, today) ? 'MMM d' : 'MMM d, yyyy')}`;
+    }
+
+    return `${format(fromDay, 'MMM d, yyyy')} – ${format(toDay, 'MMM d, yyyy')}`;
+  }
+
   formatWeek(value: string | Date) {
     const date = this.prepareDate(value);
     // Weeks start on Monday like the time series, and their start is midnight UTC, so the number comes from the UTC
     // date: in time zones west of UTC, that midnight is still Sunday.
-    const utcDay = new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
-    const weekNumber = getWeek(utcDay, { weekStartsOn: 1 });
+    const weekNumber = getWeek(this.toUtcCalendarDate(date), { weekStartsOn: 1 });
 
     return `Week ${weekNumber}`;
   }

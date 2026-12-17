@@ -22,6 +22,9 @@ const {
   findUserByIdentifierMock,
   findLatestSessionByUserIdMock,
   getLatestSessionsByUserIdMock,
+  findFunnelByIdMock,
+  getFunnelResultsMock,
+  getActiveUsersMock,
   findAccessTokenMock,
   findConnectionMock,
   getUserOrganizationsWithProjectsMock,
@@ -41,6 +44,9 @@ const {
   findUserByIdentifierMock: vi.fn(),
   findLatestSessionByUserIdMock: vi.fn(),
   getLatestSessionsByUserIdMock: vi.fn(),
+  findFunnelByIdMock: vi.fn(),
+  getFunnelResultsMock: vi.fn(),
+  getActiveUsersMock: vi.fn(),
   findAccessTokenMock: vi.fn(),
   findConnectionMock: vi.fn(),
   getUserOrganizationsWithProjectsMock: vi.fn(),
@@ -55,6 +61,9 @@ vi.mock('database', () => ({
     findById: findByIdMock,
     findByOrganizationId: findByOrganizationIdMock,
     findByIds: findByIdsMock,
+  },
+  dbFunnel: {
+    findById: findFunnelByIdMock,
   },
   dbOauth: {
     findAccessToken: findAccessTokenMock,
@@ -78,6 +87,8 @@ vi.mock('clickhouse', async (importOriginal) => ({
     queryUsers: queryUsersMock,
     getLatestEventsByUserId: getLatestEventsByUserIdMock,
     getSessionSummariesByUserId: getSessionSummariesByUserIdMock,
+    getFunnelResults: getFunnelResultsMock,
+    getActiveUsers: getActiveUsersMock,
   },
   clickhouseUser: {
     findById: findUserByIdMock,
@@ -674,6 +685,51 @@ describe('MCP server', () => {
         events: [{ sessionId: 'sess-live', name: 'signup', isPageView: false, path: '/signup', data: { plan: 'pro' } }],
       });
       expect(result.structuredContent).not.toHaveProperty('sessions');
+    });
+
+    it('passes optional conversionWindow in get_funnel_results', async () => {
+      const funnelId = '550e8400-e29b-41d4-a716-446655440000';
+      (findFunnelByIdMock as Mock).mockResolvedValue({
+        id: funnelId,
+        projectId: shop.id,
+        name: 'Upgrade Funnel',
+        icon: null,
+        steps: [
+          { id: 'step-1', name: 'Signup', filter: { type: 'event', nameFilter: { operator: 'is', value: 'Signup' } } },
+          {
+            id: 'step-2',
+            name: 'Paid',
+            filter: { type: 'event', nameFilter: { operator: 'is', value: 'SubscriptionCreated' } },
+          },
+        ],
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+      });
+      (getFunnelResultsMock as Mock).mockResolvedValue([
+        { funnelStage: 1, userCount: 20 },
+        { funnelStage: 2, userCount: 5 },
+      ]);
+      (getActiveUsersMock as Mock).mockResolvedValue(100);
+      const client = await connect();
+
+      const result = await client.callTool({
+        name: 'get_funnel_results',
+        arguments: { projectId: shop.id, funnelId, dateRange: '30days', conversionWindow: '7days' },
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(getFunnelResultsMock).toHaveBeenCalledWith(
+        BigInt(100),
+        expect.any(Array),
+        expect.any(Date),
+        undefined,
+        '7days',
+        '',
+      );
+      expect(result.structuredContent).toMatchObject({
+        conversionWindow: '7days',
+        results: { conversionRate: 25 },
+      });
     });
 
     it('validates filters of tools that only reference the filter format of query_analytics', async () => {

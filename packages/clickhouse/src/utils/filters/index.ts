@@ -14,7 +14,7 @@ import { buildReferrerFilterQuery, buildReferrerTypeFilterQuery, buildReferrerUr
 import { buildUserFilterQuery } from './user-filter';
 import { buildUtmTagsFilterQuery } from './utm-tags-filter';
 import { EVENT_TABLE_NAME } from '../../consts';
-import { sessionRows } from '../../models/session';
+import { currentSessionRows, sessionRows } from '../../models/session';
 
 export const getUserFilterQueries = (props: {
   filterConfig: IFilterConfig;
@@ -235,20 +235,37 @@ export const getUserFilterQueries = (props: {
         break;
       }
       case 'firstVisit': {
-        const filterQuery = buildFirstVisitFilterQuery(filter);
-        if (!filterQuery) {
+        const identifiedFilterQuery = buildFirstVisitFilterQuery(filter, (col) => `argMax(${col}, updatedAt)`);
+        const anonymousFilterQuery = buildFirstVisitFilterQuery(filter, (col) => `argMin(${col}, startedAt)`);
+        if (!identifiedFilterQuery || !anonymousFilterQuery) {
           return;
         }
 
-        // First-touch attribution spans across timeframes (no date filter on `user`), and predicates run in HAVING
-        // on argMax(..., updatedAt) so ReplacingMergeTree revisions and soft-deleted rows are resolved accurately.
+        // Identified users: all-time first visit from `user` (predicates in HAVING on argMax(..., updatedAt) so
+        // ReplacingMergeTree revisions and soft deletes are resolved accurately).
+        // Anonymous users: earliest non-deleted session in the selected date range from `session_v3` (partition-pruned
+        // by startedAt, excluding any userId that already has a `user` row so identified users are evaluated solely by
+        // their authoritative all-time first visit).
         userIdQueries.push(`
-          (SELECT id AS userId
+          (SELECT userId FROM (
+            SELECT id AS userId
             FROM user
             WHERE projectId=${escape(projectId)}
             GROUP BY id
             HAVING argMax(deleted, updatedAt) = 0
-              AND ${filterQuery})`);
+              AND ${identifiedFilterQuery}
+            UNION DISTINCT
+            SELECT userId
+            FROM ${currentSessionRows(projectId, { startDate, endDate })}
+            WHERE (userIdentifier IS NULL OR userIdentifier = '')
+              AND userId NOT IN (
+                SELECT id
+                FROM user
+                WHERE projectId=${escape(projectId)}
+              )
+            GROUP BY userId
+            HAVING ${anonymousFilterQuery}
+          ))`);
         break;
       }
     }

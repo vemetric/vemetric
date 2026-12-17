@@ -93,7 +93,7 @@ const FilterTooltipContent = ({ filter }: { filter: IFilter }) => {
     <Flex flexDir="column" gap={2}>
       {isFirstVisit && (
         <Text fontWeight="semibold" fontSize="xs">
-          First visit (identified users)
+          First visit
         </Text>
       )}
       {entries.length > 0 ? entries : <Text>Any</Text>}

@@ -507,6 +507,8 @@ describe('GET /api/v1/funnels', () => {
     expect(passedFilterQueries).toContain(`argMax(pathname, updatedAt) ILIKE '/blog%'`);
     expect(passedFilterQueries).toContain(`argMax(referrerType, updatedAt) IN ('search')`);
     expect(passedFilterQueries).toContain(`argMax(utmSource, updatedAt) = 'google'`);
+    expect(passedFilterQueries).toContain('FROM session_v3 FINAL');
+    expect(passedFilterQueries).toContain(`argMin(pathname, startedAt) ILIKE '/blog%'`);
 
     const body = await response.json();
     expect(body.query.filters).toEqual([firstVisitFilter]);

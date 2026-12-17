@@ -356,7 +356,7 @@ const firstVisitApiFilterSchema = z
   })
   .openapi({
     description:
-      'Filter identified users by attributes of their first recorded visit (first-touch attribution, regardless of when that visit occurred). Anonymous users are excluded.',
+      'Filter users by attributes of their first recorded visit (all-time first visit for identified users; earliest session in `dateRange` for anonymous users).',
     example: {
       type: 'firstVisit',
       path: { operator: 'startsWith', value: '/blog' },

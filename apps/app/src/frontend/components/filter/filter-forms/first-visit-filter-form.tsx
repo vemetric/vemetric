@@ -69,7 +69,7 @@ export const FirstVisitFilterForm = ({ filter: _filter, onSubmit, buttonText }: 
       }}
     >
       <Text fontSize="xs" color="fg.muted" px={2}>
-        Applies to identified users based on their first recorded visit.
+        Matches identified users by their first visit ever, and anonymous users by their first visit in this timeframe.
       </Text>
       <Grid gridTemplateColumns="72px auto 1fr" gap={2} px={2} py={1} alignItems="center">
         <StringFilterRow

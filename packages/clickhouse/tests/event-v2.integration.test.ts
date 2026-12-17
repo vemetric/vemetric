@@ -417,9 +417,10 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
     ]);
   });
 
-  it('filters funnels and metrics by firstVisit across timeframes while excluding anonymous and deleted users', async () => {
+  it('filters funnels and metrics by firstVisit for both identified (all-time) and anonymous (earliest session) users', async () => {
     const bob = BigInt('18446744073709551005');
     const deletedUser = BigInt('18446744073709551006');
+    const anonNonMatching = BigInt('18446744073709551007');
 
     await clickhouseClient.insert({
       table: 'user',
@@ -443,7 +444,7 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
           utmMedium: 'organic',
           utmCampaign: 'seo',
         },
-        // Bob first visited /pricing from GitHub.
+        // Bob first visited /pricing from GitHub (even if he later has a /blog session, his user.firstVisit wins).
         {
           projectId: String(projectId),
           id: String(bob),
@@ -490,6 +491,91 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
       ],
     });
 
+    await clickhouseClient.insert({
+      table: 'session_v3',
+      format: 'JSONEachRow',
+      values: [
+        // Cookie-tracked anonymous user: first session in range is /blog/intro (Google search), second is /pricing (direct).
+        {
+          projectId: String(projectId),
+          userId: String(anon),
+          id: 'anon-sess-1',
+          startedAt: '2026-01-05 10:00:00.000',
+          endedAt: '2026-01-05 10:05:00.000',
+          duration: 300,
+          userIdentifier: null,
+          userDisplayName: null,
+          countryCode: 'AT',
+          city: 'Vienna',
+          origin: 'https://example.com',
+          pathname: '/blog/intro',
+          referrer: 'Google',
+          referrerUrl: 'https://www.google.com/',
+          referrerType: 'search',
+          revision: 1,
+          deleted: 0,
+        },
+        {
+          projectId: String(projectId),
+          userId: String(anon),
+          id: 'anon-sess-2',
+          startedAt: '2026-01-13 10:00:00.000',
+          endedAt: '2026-01-13 10:05:00.000',
+          duration: 300,
+          userIdentifier: null,
+          userDisplayName: null,
+          countryCode: 'AT',
+          city: 'Vienna',
+          origin: 'https://example.com',
+          pathname: '/pricing',
+          referrer: '',
+          referrerUrl: '',
+          referrerType: 'none',
+          revision: 1,
+          deleted: 0,
+        },
+        // Second anonymous user: earliest session is /pricing (none), later visits /blog/intro (search) — must NOT match!
+        {
+          projectId: String(projectId),
+          userId: String(anonNonMatching),
+          id: 'anon2-sess-1',
+          startedAt: '2026-01-04 10:00:00.000',
+          endedAt: '2026-01-04 10:05:00.000',
+          duration: 300,
+          userIdentifier: null,
+          userDisplayName: null,
+          countryCode: 'AT',
+          city: 'Vienna',
+          origin: 'https://example.com',
+          pathname: '/pricing',
+          referrer: '',
+          referrerUrl: '',
+          referrerType: 'none',
+          revision: 1,
+          deleted: 0,
+        },
+        {
+          projectId: String(projectId),
+          userId: String(anonNonMatching),
+          id: 'anon2-sess-2',
+          startedAt: '2026-01-14 10:00:00.000',
+          endedAt: '2026-01-14 10:05:00.000',
+          duration: 300,
+          userIdentifier: null,
+          userDisplayName: null,
+          countryCode: 'AT',
+          city: 'Vienna',
+          origin: 'https://example.com',
+          pathname: '/blog/intro',
+          referrer: 'Google',
+          referrerUrl: 'https://www.google.com/',
+          referrerType: 'search',
+          revision: 1,
+          deleted: 0,
+        },
+      ],
+    });
+
     await clickhouseEvent.insert([
       makeEvent({
         id: 'alice-signup',
@@ -528,6 +614,15 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
         userIdentifier: '',
         userDisplayName: '',
       }),
+      makeEvent({
+        id: 'anon2-signup',
+        userId: anonNonMatching,
+        isPageView: false,
+        name: 'Signup',
+        createdAt: '2026-01-14 10:00:00.000',
+        userIdentifier: '',
+        userDisplayName: '',
+      }),
     ]);
 
     const startDate = new Date(Date.UTC(2026, 0, 1));
@@ -557,17 +652,22 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
             pathFilter: { operator: 'startsWith', value: '/blog' },
             referrerTypeFilter: { operator: 'oneOf', value: ['search'] },
           },
+          {
+            type: 'event',
+            nameFilter: { operator: 'is', value: 'Signup' },
+          },
         ],
       },
     });
 
-    // Only Alice matches (Bob has /pricing, Charlie is soft-deleted, anon has no user row).
+    // Alice (identified, 2025 /blog/analytics) and anon (earliest session /blog/intro) match.
+    // Bob (/pricing), Charlie (soft-deleted), and anonNonMatching (earliest session /pricing) do not.
     expect(
       await clickhouseEvent.getFunnelResults(projectId, steps, startDate, endDate, undefined, filterQueries),
     ).toEqual([
-      { funnelStage: 1, userCount: 1 },
+      { funnelStage: 1, userCount: 2 },
       { funnelStage: 2, userCount: 1 },
     ]);
-    expect(await clickhouseEvent.getActiveUsers(projectId, { startDate, endDate, filterQueries })).toBe(1);
+    expect(await clickhouseEvent.getActiveUsers(projectId, { startDate, endDate, filterQueries })).toBe(2);
   });
 });

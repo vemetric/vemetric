@@ -42,7 +42,7 @@ describe('buildFirstVisitFilterQuery', () => {
 });
 
 describe('getUserFilterQueries with firstVisit', () => {
-  it('queries user table by projectId with ReplacingMergeTree argMax deduplication and no date filter', () => {
+  it('unions identified users from user table (no date filter) with anonymous users from session_v3 (within date range)', () => {
     const { filterQueries } = getUserFilterQueries({
       projectId: BigInt(42),
       startDate: new Date('2026-01-01T00:00:00.000Z'),
@@ -58,13 +58,20 @@ describe('getUserFilterQueries with firstVisit', () => {
       },
     });
 
+    // Identified branch: all-time `user` table with argMax deduplication
     expect(filterQueries).toContain('FROM user');
     expect(filterQueries).toContain(`WHERE projectId='42'`);
     expect(filterQueries).toContain('GROUP BY id');
     expect(filterQueries).toContain('HAVING argMax(deleted, updatedAt) = 0');
     expect(filterQueries).toContain(`argMax(pathname, updatedAt) ILIKE '/blog%'`);
-    expect(filterQueries).not.toContain('2026-01-01');
-    expect(filterQueries).not.toContain('2026-04-01');
+
+    // Anonymous branch: earliest non-deleted session in date range from `session_v3`
+    expect(filterQueries).toContain('UNION DISTINCT');
+    expect(filterQueries).toContain('FROM session_v3 FINAL');
+    expect(filterQueries).toContain(`session_v3.startedAt >= '2026-01-01 00:00:00.000'`);
+    expect(filterQueries).toContain(`session_v3.startedAt < '2026-04-01 00:00:00.000'`);
+    expect(filterQueries).toContain(`(userIdentifier IS NULL OR userIdentifier = '')`);
+    expect(filterQueries).toContain(`argMin(pathname, startedAt) ILIKE '/blog%'`);
   });
 
   it('combines firstVisit with other user filters via INTERSECT / UNION DISTINCT', () => {

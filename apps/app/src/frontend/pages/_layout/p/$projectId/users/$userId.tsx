@@ -114,7 +114,16 @@ function Page() {
         deviceTypes: filterableData?.deviceTypes ?? [],
         osNames: filterableData?.osNames ?? [],
 
-        disabledFilters: ['funnel', 'referrer', 'referrerUrl', 'referrerType', 'utmTags', 'location', 'user'],
+        disabledFilters: [
+          'funnel',
+          'referrer',
+          'referrerUrl',
+          'referrerType',
+          'utmTags',
+          'location',
+          'user',
+          'firstVisit',
+        ],
         countryCodes: [],
         cities: [],
         funnels: [],

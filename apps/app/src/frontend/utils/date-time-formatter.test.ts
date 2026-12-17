@@ -162,6 +162,42 @@ describe('DateTimeFormatter', () => {
     });
   });
 
+  describe('formatDateRange', () => {
+    it('formats UTC day boundaries in UTC regardless of local timezone offset', () => {
+      vi.setSystemTime(new Date('2026-06-15T12:00:00.000Z'));
+
+      expect(dateTimeFormatter.formatDateRange('2026-01-01T00:00:00.000Z', '2026-01-31T23:59:59.000Z')).toBe(
+        'Jan 1 – Jan 31',
+      );
+      expect(dateTimeFormatter.formatDateRange('2026-01-15T00:00:00.000Z', '2026-01-15T23:59:59.000Z')).toBe('Jan 15');
+      expect(dateTimeFormatter.formatDateRange('2025-12-31T00:00:00.000Z', '2026-01-31T23:59:59.000Z')).toBe(
+        'Dec 31, 2025 – Jan 31, 2026',
+      );
+    });
+
+    it('includes year when a same-year range is not in the current UTC year', () => {
+      vi.setSystemTime(new Date('2026-06-15T12:00:00.000Z'));
+
+      expect(dateTimeFormatter.formatDateRange('2025-01-01T00:00:00.000Z', '2025-01-31T23:59:59.000Z')).toBe(
+        'Jan 1 – Jan 31, 2025',
+      );
+      expect(dateTimeFormatter.formatDateRange('2025-01-15T00:00:00.000Z', '2025-01-15T23:59:59.000Z')).toBe(
+        'Jan 15, 2025',
+      );
+    });
+
+    it('includes time when includeTime is true', () => {
+      const label = dateTimeFormatter.formatDateRange('2026-12-14T10:00:00.000Z', '2026-12-14T11:00:00.000Z', {
+        includeTime: true,
+      });
+      expect(label).toMatch(/\d{2}:\d{2}/);
+    });
+
+    it('returns empty string for invalid dates', () => {
+      expect(dateTimeFormatter.formatDateRange('invalid', '2026-01-31T23:59:59.000Z')).toBe('');
+    });
+  });
+
   describe('prepareDate', () => {
     it('should handle string dates with space', () => {
       const result = dateTimeFormatter.formatDateTime('2024-01-15 14:30:45');
@@ -170,6 +206,11 @@ describe('DateTimeFormatter', () => {
 
     it('should handle string dates with T', () => {
       const result = dateTimeFormatter.formatDateTime('2024-01-15T14:30:45');
+      expect(result).toMatch(/15\.01\.2024, 14:30:45/);
+    });
+
+    it('should handle ISO string dates with trailing Z', () => {
+      const result = dateTimeFormatter.formatDateTime('2024-01-15T14:30:45.000Z');
       expect(result).toMatch(/15\.01\.2024, 14:30:45/);
     });
   });

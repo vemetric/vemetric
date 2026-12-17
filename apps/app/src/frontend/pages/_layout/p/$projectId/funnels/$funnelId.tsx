@@ -33,7 +33,6 @@ import { ActiveUsersButton } from '@/components/pages/funnels/active-users-butto
 import { ConversionWindowInlineMenu } from '@/components/pages/funnels/conversion-window-select';
 import { FunnelDialog } from '@/components/pages/funnels/funnel-dialog';
 import { FunnelSkeleton } from '@/components/pages/funnels/funnel-skeleton';
-import { formatFunnelCohortDateRange } from '@/components/pages/funnels/funnel-utils';
 import { HorizontalFunnel } from '@/components/pages/funnels/horizontal-funnel';
 import { VerticalFunnel } from '@/components/pages/funnels/vertical-funnel';
 import { TimespanSelect } from '@/components/timespan-select';
@@ -41,6 +40,7 @@ import { ErrorState } from '@/components/ui/empty-state';
 import { useActiveUsersParam } from '@/hooks/use-activeusers-param';
 import { useTimespanParam } from '@/hooks/use-timespan-param';
 import { useSetBreadcrumbs, useSetDocsLink } from '@/stores/header-store';
+import { dateTimeFormatter } from '@/utils/date-time-formatter';
 import { timeSpanSearchMiddleware, timespanSearchSchema } from '@/utils/timespans';
 import { trpc } from '@/utils/trpc';
 
@@ -223,7 +223,10 @@ function RouteComponent() {
 
   const firstStepName = funnelSteps[1]?.name || 'Step 1';
   const hasMultipleSteps = funnelSteps.length > 2;
-  const cohortDateRange = funnelResults.period ? formatFunnelCohortDateRange(funnelResults.period, timespan) : '';
+  const includeTime = timespan === 'live' || timespan === '1hr' || timespan === '24hrs';
+  const cohortDateRange = funnelResults.period
+    ? dateTimeFormatter.formatDateRange(funnelResults.period.from, funnelResults.period.to, { includeTime })
+    : '';
 
   return (
     <FilterContextProvider

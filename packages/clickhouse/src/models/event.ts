@@ -809,7 +809,7 @@ export const clickhouseEvent = {
     const resultSet = await clickhouseClient.query({
       query: `SELECT clientName, count(distinct userId) as users from ${TABLE_NAME} WHERE projectId=${escape(
         projectId,
-      )} AND isPageView = 1 AND clientType = 'browser' AND createdAt >= '${formatClickhouseDate(startDate)}' 
+      )} AND isPageView = 1 AND clientType IN ('browser', 'app') AND createdAt >= '${formatClickhouseDate(startDate)}' 
       ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
       ${browserFilterQueries ? ` AND (${browserFilterQueries}) ` : ''}
       ${filterQueries || ''} GROUP BY clientName ORDER BY users DESC;`,
@@ -828,7 +828,7 @@ export const clickhouseEvent = {
     const resultSet = await clickhouseClient.query({
       query: `SELECT deviceType, count(distinct userId) as users from ${TABLE_NAME} WHERE projectId=${escape(
         projectId,
-      )} AND isPageView = 1 AND clientType = 'browser' AND createdAt >= '${formatClickhouseDate(startDate)}' 
+      )} AND isPageView = 1 AND clientType IN ('browser', 'app') AND createdAt >= '${formatClickhouseDate(startDate)}' 
       ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
       ${deviceFilterQueries ? ` AND (${deviceFilterQueries}) ` : ''}
       ${filterQueries || ''} GROUP BY deviceType ORDER BY users DESC;`,
@@ -847,7 +847,7 @@ export const clickhouseEvent = {
     const resultSet = await clickhouseClient.query({
       query: `SELECT osName, count(distinct userId) as users from ${TABLE_NAME} WHERE projectId=${escape(
         projectId,
-      )} AND isPageView = 1 AND clientType = 'browser' AND createdAt >= '${formatClickhouseDate(startDate)}' 
+      )} AND isPageView = 1 AND clientType IN ('browser', 'app') AND createdAt >= '${formatClickhouseDate(startDate)}' 
       ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
       ${osFilterQueries ? ` AND (${osFilterQueries}) ` : ''}
       ${filterQueries || ''} GROUP BY osName ORDER BY users DESC;`,

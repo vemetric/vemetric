@@ -10,13 +10,29 @@ export const UNKNOWN = 'Unknown';
 
 const TABLET_REGEX = /ipad|android(?!.*mobile)|tablet/i;
 const deviceCacheTtl = envPositiveInteger('DEVICE_CACHE_TTL_SECONDS', 120);
+const MAX_APP_NAME_LENGTH = 100;
+const MAX_APP_VERSION_LENGTH = 64;
+
+function getNormalizedHeader(headers: Record<string, string>, name: string, maxLength: number): string | undefined {
+  const lowerName = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === lowerName) {
+      const trimmed = value.trim();
+      return trimmed ? trimmed.slice(0, maxLength) : undefined;
+    }
+  }
+  return undefined;
+}
 
 export async function getDeviceDataFromHeaders(headers: Record<string, string>): Promise<DeviceData> {
   const plainResult = UAParser(headers);
   const result = await UAParser(headers).withClientHints();
   const lowerCaseUserAgent = headers['user-agent']?.toLowerCase() || '';
+  const appName = getNormalizedHeader(headers, 'v-app-name', MAX_APP_NAME_LENGTH);
+  const appVersion = getNormalizedHeader(headers, 'v-app-version', MAX_APP_VERSION_LENGTH);
+  const isApp = Boolean(appName || appVersion);
 
-  const isServer = !(result.browser.name || plainResult.browser.name);
+  const isServer = !isApp && !(result.browser.name || plainResult.browser.name);
   let deviceType = (result.device.type || plainResult.device.type || 'unknown') as DeviceData['deviceType'];
   if (deviceType === 'unknown') {
     const browserName = (result.browser.name || plainResult.browser.name || '').toLowerCase();
@@ -46,12 +62,22 @@ export async function getDeviceDataFromHeaders(headers: Record<string, string>):
     clientName = plainResult.browser.name || result.browser.name || UNKNOWN;
   }
 
+  let clientVersion = plainResult.browser.version || result.browser.version || UNKNOWN;
+  if (isApp) {
+    if (appName) {
+      clientName = appName;
+      clientVersion = appVersion || UNKNOWN;
+    } else if (appVersion) {
+      clientVersion = appVersion;
+    }
+  }
+
   const deviceData: DeviceData = {
     osName: result.os.name || plainResult.os.name || UNKNOWN,
     osVersion: result.os.version || plainResult.os.version || UNKNOWN,
     clientName,
-    clientVersion: plainResult.browser.version || result.browser.version || UNKNOWN,
-    clientType: isServer ? 'server' : 'browser',
+    clientVersion,
+    clientType: isApp ? 'app' : isServer ? 'server' : 'browser',
     deviceType,
   };
 

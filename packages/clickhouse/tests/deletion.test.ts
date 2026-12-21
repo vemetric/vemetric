@@ -197,6 +197,150 @@ describe('clickhouseDeletion', () => {
       /missing in DELETION_TABLES: device_v3; DELETION_TABLES entries not found in the database: device_v2/,
     );
     expect(commands()).toEqual([]);
+    const partsQueries = vi
+      .mocked(clickhouseClient.query)
+      .mock.calls.filter(([params]) => params.query.includes('FROM system.parts'));
+    expect(partsQueries).toHaveLength(0);
+  });
+
+  it('applies deleted masks one affected partition at a time with a per-partition deadline', async () => {
+    const trace: string[] = [];
+    const answers: unknown[][] = [
+      SCHEMA,
+      [
+        { table: 'event_v2', partition_id: '202609' },
+        { table: 'event_v2', partition_id: '202610' },
+        { table: 'user', partition_id: 'all' },
+      ],
+      // Partition 1: 2 pending polls (10s elapsed) then done
+      [{ now: '2026-11-18 05:00:00' }],
+      [{ table: 'event_v2', mutation_id: 'm1', latest_fail_reason: '' }],
+      [{ table: 'event_v2', mutation_id: 'm1', latest_fail_reason: '' }],
+      [],
+      // Partition 2: 2 pending polls (10s elapsed, 20s total > 12s per-partition timeout) then done
+      [{ now: '2026-11-18 05:00:10' }],
+      [{ table: 'event_v2', mutation_id: 'm2', latest_fail_reason: '' }],
+      [{ table: 'event_v2', mutation_id: 'm2', latest_fail_reason: '' }],
+      [],
+      // Partition 3 (unpartitioned table): done immediately
+      [{ now: '2026-11-18 05:00:20' }],
+      [],
+    ];
+    vi.mocked(clickhouseClient.query).mockImplementation(async (params) => {
+      if (params.query.includes('FROM system.mutations')) {
+        trace.push(`poll:${(params.query_params as { tables: string[] }).tables.join(',')}`);
+      }
+      return { json: async () => answers.shift() ?? [] } as never;
+    });
+    vi.mocked(clickhouseClient.command).mockImplementation(async (params) => {
+      trace.push(`cmd:${params.query}`);
+      return {} as never;
+    });
+
+    const done = clickhouseDeletion.applyDeletedMasks(12_000);
+    await vi.runAllTimersAsync();
+    await expect(done).resolves.toBeUndefined();
+
+    // Only queries system.parts for DELETION_TABLES with active masked parts.
+    const partsCall = vi
+      .mocked(clickhouseClient.query)
+      .mock.calls.find(([params]) => params.query.includes('FROM system.parts'));
+    expect(partsCall?.[0].query).toContain('active = 1');
+    expect(partsCall?.[0].query).toContain('has_lightweight_delete = 1');
+    expect(partsCall?.[0].query_params).toEqual({ tables: ['event_v2', 'session_v3', 'device_v2', 'user'] });
+
+    // Only affected partitions are altered (session_v3, device_v2, and other months skipped), strictly sequentially.
+    expect(commands()).toEqual([
+      "ALTER TABLE `event_v2` APPLY DELETED MASK IN PARTITION ID '202609'",
+      "ALTER TABLE `event_v2` APPLY DELETED MASK IN PARTITION ID '202610'",
+      "ALTER TABLE `user` APPLY DELETED MASK IN PARTITION ID 'all'",
+    ]);
+    expect(trace).toEqual([
+      "cmd:ALTER TABLE `event_v2` APPLY DELETED MASK IN PARTITION ID '202609'",
+      'poll:event_v2',
+      'poll:event_v2',
+      'poll:event_v2',
+      "cmd:ALTER TABLE `event_v2` APPLY DELETED MASK IN PARTITION ID '202610'",
+      'poll:event_v2',
+      'poll:event_v2',
+      'poll:event_v2',
+      "cmd:ALTER TABLE `user` APPLY DELETED MASK IN PARTITION ID 'all'",
+      'poll:user',
+    ]);
+  });
+
+  it('skips applying deleted masks when no active part has masked rows', async () => {
+    const answers: unknown[][] = [SCHEMA, []];
+    vi.mocked(clickhouseClient.query).mockImplementation(
+      async () => ({ json: async () => answers.shift() ?? [] }) as never,
+    );
+
+    await clickhouseDeletion.applyDeletedMasks();
+
+    expect(commands()).toEqual([]);
+    const mutationPolls = vi
+      .mocked(clickhouseClient.query)
+      .mock.calls.filter(([params]) => params.query.includes('FROM system.mutations'));
+    expect(mutationPolls).toHaveLength(0);
+  });
+
+  it('kills a timed-out partition mutation and stops before starting remaining partitions', async () => {
+    const stuck = { table: 'event_v2', mutation_id: 'mutation_9.txt', latest_fail_reason: 'Not enough space' };
+    const answers: unknown[][] = [
+      SCHEMA,
+      [
+        { table: 'event_v2', partition_id: '202609' },
+        { table: 'event_v2', partition_id: '202610' },
+        { table: 'user', partition_id: 'all' },
+      ],
+      [{ now: '2026-11-18 05:00:00' }],
+      [], // partition 1 finishes
+      [{ now: '2026-11-18 05:00:05' }],
+      ...Array.from({ length: 10 }, () => [stuck]), // partition 2 stays stuck past deadline
+    ];
+    vi.mocked(clickhouseClient.query).mockImplementation(
+      async () => ({ json: async () => answers.shift() ?? [] }) as never,
+    );
+
+    const done = clickhouseDeletion.applyDeletedMasks(12_000);
+    const assertion = expect(done).rejects.toThrow(
+      'Mutations not done after 12s, killed: event_v2 mutation_9.txt. Last failure: event_v2: Not enough space',
+    );
+    await vi.runAllTimersAsync();
+    await assertion;
+
+    expect(commands()).toEqual([
+      "ALTER TABLE `event_v2` APPLY DELETED MASK IN PARTITION ID '202609'",
+      "ALTER TABLE `event_v2` APPLY DELETED MASK IN PARTITION ID '202610'",
+      "KILL MUTATION WHERE database = currentDatabase() AND (table, mutation_id) IN (('event_v2', 'mutation_9.txt'))",
+    ]);
+  });
+
+  it('rejects unexpected table or partition ids before running any purge statement', async () => {
+    const invalidPartitionAnswers: unknown[][] = [
+      SCHEMA,
+      [
+        { table: 'event_v2', partition_id: '202609' },
+        { table: 'event_v2', partition_id: "202610'; DROP TABLE event_v2; --" },
+      ],
+    ];
+    vi.mocked(clickhouseClient.query).mockImplementation(
+      async () => ({ json: async () => invalidPartitionAnswers.shift() ?? [] }) as never,
+    );
+
+    await expect(clickhouseDeletion.applyDeletedMasks()).rejects.toThrow('Unexpected partition_id');
+    expect(commands()).toEqual([]);
+
+    const invalidTableAnswers: unknown[][] = [
+      SCHEMA,
+      [{ table: 'event_v2` ; DROP TABLE user', partition_id: '202609' }],
+    ];
+    vi.mocked(clickhouseClient.query).mockImplementation(
+      async () => ({ json: async () => invalidTableAnswers.shift() ?? [] }) as never,
+    );
+
+    await expect(clickhouseDeletion.applyDeletedMasks()).rejects.toThrow('Unexpected table');
+    expect(commands()).toEqual([]);
   });
 
   it('rejects ids that are not numeric before sending anything', async () => {

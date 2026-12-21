@@ -79,7 +79,7 @@ export const CountriesWorldMap = memo(({ data, onCountryClick }: Props) => {
               [880, 630],
             ]}
             onMoveEnd={(position) => {
-              if (isMapLocked) return;
+              if (isMapLocked || !position.coordinates || position.zoom === undefined) return;
 
               const nextState = {
                 center: position.coordinates,
@@ -109,6 +109,16 @@ export const CountriesWorldMap = memo(({ data, onCountryClick }: Props) => {
                           base: 'var(--chakra-colors-gray-muted)',
                           _dark: 'var(--chakra-colors-gray-700)',
                         },
+                        outline: 'none',
+                        transition: 'all 0.1s ease-in-out',
+                        _hover: {
+                          fill: users ? 'var(--chakra-colors-purple-500)' : 'var(--geo-hover-color)',
+                          outline: 'none',
+                          cursor: users ? 'pointer' : 'default',
+                        },
+                        _active: {
+                          outline: 'none',
+                        },
                       }}
                     >
                       <Geography
@@ -116,15 +126,6 @@ export const CountriesWorldMap = memo(({ data, onCountryClick }: Props) => {
                         fill={countryCode ? getCountryColor(countryCode) : 'var(--geo-fill-color)'}
                         stroke="var(--chakra-colors-border-muted)"
                         strokeWidth={0.5}
-                        style={{
-                          default: { outline: 'none', transition: 'all 0.1s ease-in-out' },
-                          hover: {
-                            fill: users ? 'var(--chakra-colors-purple-500)' : 'var(--geo-hover-color)',
-                            outline: 'none',
-                            cursor: users ? 'pointer' : 'default',
-                          },
-                          pressed: { outline: 'none' },
-                        }}
                         onClick={() => {
                           if (isTouch) return;
 

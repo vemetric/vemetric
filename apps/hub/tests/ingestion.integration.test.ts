@@ -177,7 +177,7 @@ async function waitForQueuesIdle(timeoutMs = 10000) {
     'queues to become idle',
     async () => {
       const counts = await Promise.all(
-        runtime!.queues.map((queue) => queue.getJobCounts('waiting', 'active', 'delayed', 'prioritized', 'paused')),
+        runtime!.queues.map((queue) => queue.getJobCounts('waiting', 'active', 'delayed', 'prioritized')),
       );
 
       if (!counts.every((count) => Object.values(count).every((value) => value === 0))) return false;

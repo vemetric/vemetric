@@ -10,8 +10,8 @@
     "tsc": "tsc --noEmit"
   },
   "dependencies": {
-    "@bull-board/api": "^6.9.0",
-    "@bull-board/hono": "^6.9.0",
+    "@bull-board/api": "^9.15.0",
+    "@bull-board/hono": "^9.15.0",
     "@vemetric/logger": "workspace:*",
     "@vemetric/queues": "workspace:*",
     "hono": "^4.13.27",

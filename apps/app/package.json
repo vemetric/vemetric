@@ -58,7 +58,7 @@
     "downshift": "^8.5.0",
     "emoji-picker-react": "^4.22.3",
     "facehash": "^0.1.0",
-    "hono": "^4.13.26",
+    "hono": "^4.13.27",
     "hono-pino": "^0.7.2",
     "immer": "^10.1.1",
     "jsurl2": "^2.2.0",

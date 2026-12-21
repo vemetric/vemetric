@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@hono/zod-openapi": "^1.6.3",
-    "hono": "^4.13.26",
+    "hono": "^4.13.27",
     "nanoid": "^5.0.4",
     "pino": "^9.6.0",
     "siphash": "^1.1.0",

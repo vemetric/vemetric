@@ -23,7 +23,10 @@
     "turbo": "2.11.5"
   },
   "overrides": {
-    "prismjs": "^1.30.0"
+    "prismjs": "^1.30.0",
+    "bullmq": {
+      "semver": "7.8.6"
+    }
   },
   "workspaces": [
     "apps/*",

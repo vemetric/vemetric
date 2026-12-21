@@ -33,7 +33,7 @@ services:
     command: redis-server --maxmemory-policy noeviction
 
   clickhouse:
-    image: clickhouse/clickhouse-server:26.3.77.6
+    image: clickhouse/clickhouse-server:26.3.81.11
     container_name: vemetric-clickhouse
     environment:
       - CLICKHOUSE_DB=vemetric

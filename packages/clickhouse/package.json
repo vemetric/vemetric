@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@clickhouse/client-web": "^1.18.2",
-    "@sentry/bun": "^9.47.2",
+    "@sentry/bun": "^11.28.0",
     "@vemetric/common": "workspace:*",
     "@vemetric/logger": "workspace:*",
     "nanoid": "^5.0.4",

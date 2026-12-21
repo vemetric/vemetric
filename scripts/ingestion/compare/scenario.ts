@@ -81,7 +81,7 @@ async function idle({ except = [] as string[] } = {}) {
     const counts = await Promise.all(
       queues
         .filter((queue) => !except.includes(queue.name))
-        .map((queue) => queue.getJobCounts('waiting', 'active', 'delayed', 'prioritized', 'paused')),
+        .map((queue) => queue.getJobCounts('waiting', 'active', 'delayed', 'prioritized')),
     );
     if (counts.every((count) => Object.values(count).every((value) => value === 0))) {
       if (!ingestion) return;

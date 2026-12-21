@@ -17,7 +17,7 @@ export const deviceJobDeduplicationId = (projectId: bigint | string, userId: big
 
 export async function removeDeviceJobDeduplication(projectId: bigint | string, userId: bigint | string) {
   const prefix = `${createDeviceQueue.qualifiedName}:de:`;
-  const client = await createDeviceQueue.client;
+  const client = await createDeviceQueue.getBackend().client;
   const stream = client.scanStream({ match: `${prefix}${deviceJobDeduplicationId(projectId, userId, '*')}`, count: 1000 });
   for await (const keys of stream as AsyncIterable<string[]>) {
     for (const key of keys) {

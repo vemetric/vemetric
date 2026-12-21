@@ -31,7 +31,13 @@ export const DELETION_TABLES = [
 ] as const;
 
 const DEFAULT_TIMEOUT_MS = 2 * 60 * 60 * 1000;
+const DEFAULT_PARTITION_TIMEOUT_MS = 60 * 60 * 1000;
 const CHUNK_SIZE = 500;
+const SAFE_IDENTIFIER = /^[\w-]+$/;
+
+const assertSafeIdentifier = (value: string, name: string) => {
+  if (!SAFE_IDENTIFIER.test(value)) throw new Error(`Unexpected ${name}: ${value}`);
+};
 
 // Ids are numeric (UInt64), checked before they are inlined.
 const toUInt64List = (ids: Array<string | bigint>) => {
@@ -194,13 +200,36 @@ export const clickhouseDeletion = {
     await runMutationStatements(statements, { timeoutMs });
   },
 
-  /** Physically removes all rows hidden by lightweight deletes (rewrites only the parts that have masked rows). */
-  applyDeletedMasks: async (timeoutMs = DEFAULT_TIMEOUT_MS) => {
+  /**
+   * Physically removes all rows hidden by lightweight deletes, one partition at a time (rewriting only parts that
+   * have masked rows). Running partitions sequentially spreads I/O and limits temporary extra disk space to a single
+   * partition; `timeoutMs` applies per partition.
+   */
+  applyDeletedMasks: async (timeoutMs = DEFAULT_PARTITION_TIMEOUT_MS) => {
     await checkTableList();
-    await runMutationStatements(
-      DELETION_TABLES.map(({ table }) => ({ table, sql: `ALTER TABLE \`${table}\` APPLY DELETED MASK` })),
-      { timeoutMs },
+    const tables = DELETION_TABLES.map(({ table }) => table);
+    const partitions = await query<{ table: string; partition_id: string }>(
+      `SELECT DISTINCT table, partition_id FROM system.parts
+       WHERE database = currentDatabase()
+         AND table IN {tables:Array(String)}
+         AND active = 1
+         AND has_lightweight_delete = 1
+       ORDER BY table, partition_id`,
+      { tables },
     );
+    if (partitions.length === 0) return;
+
+    for (const { table, partition_id } of partitions) {
+      assertSafeIdentifier(table, 'table');
+      assertSafeIdentifier(partition_id, 'partition_id');
+    }
+
+    for (const { table, partition_id } of partitions) {
+      await runMutationStatements(
+        [{ table, sql: `ALTER TABLE \`${table}\` APPLY DELETED MASK IN PARTITION ID '${partition_id}'` }],
+        { timeoutMs },
+      );
+    }
   },
 
   /**

@@ -72,7 +72,7 @@ createRoot(document.getElementById('root')!).render(
         maskPaths={[
           '/p/*',
           '/p/*/globe',
-          '/p/*/users',
+          '/p/*/users?q=*&s=*',
           '/p/*/users/*',
           '/p/*/user/*',
           '/p/*/settings',
@@ -81,6 +81,15 @@ createRoot(document.getElementById('root')!).render(
           '/p/*/events',
           '/o/*',
           '/invite/*',
+          '/reset-password?token=*',
+          '/verify-email?email=*',
+          '/oauth/consent?*',
+          '/login?sig=*&state=*&code_challenge=*&nonce=*&redirect_uri=*&client_id=*&ba_param=*&ba_pl=*&exp=*&ba_iat=*',
+          '/email/confirm-project-deletion?domain=*',
+          '/onboarding/pricing?orgId=*',
+          '/onboarding/project?orgId=*',
+          '/onboarding/waiting?orgId=*',
+          '?f=*&me=*&sf=*',
         ]}
       />
       <RouterProvider router={router} />

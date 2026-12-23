@@ -418,6 +418,7 @@ export const projectsRouter = router({
 
         return { success: true };
       } catch (err) {
+        projectDeletionRateLimiter.reset(rateLimitKey);
         logger.error({ err, projectId }, 'Failed to send project deletion email');
         throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Failed to send confirmation email' });
       }

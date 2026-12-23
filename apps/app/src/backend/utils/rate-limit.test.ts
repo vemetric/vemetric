@@ -91,6 +91,34 @@ describe('createRateLimiter', () => {
     });
   });
 
+  describe('getRemainingMs and reset', () => {
+    it('should return remaining cooldown milliseconds and 0 once expired', () => {
+      const limiter = createRateLimiter(60_000);
+
+      expect(limiter.getRemainingMs('user-1')).toBe(0);
+
+      limiter.record('user-1');
+      expect(limiter.getRemainingMs('user-1')).toBe(60_000);
+
+      vi.advanceTimersByTime(25_000);
+      expect(limiter.getRemainingMs('user-1')).toBe(35_000);
+
+      vi.advanceTimersByTime(35_000);
+      expect(limiter.getRemainingMs('user-1')).toBe(0);
+    });
+
+    it('should clear cooldown when reset is called', () => {
+      const limiter = createRateLimiter(60_000);
+
+      limiter.record('user-1');
+      expect(limiter.isAllowed('user-1')).toBe(false);
+
+      limiter.reset('user-1');
+      expect(limiter.isAllowed('user-1')).toBe(true);
+      expect(limiter.getRemainingMs('user-1')).toBe(0);
+    });
+  });
+
   describe('different cooldown periods', () => {
     it('should respect custom cooldown periods', () => {
       const shortLimiter = createRateLimiter(1000);

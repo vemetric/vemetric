@@ -5,9 +5,12 @@ import { TbMailCheck } from 'react-icons/tb';
 import { z } from 'zod';
 import { Logo } from '@/components/logo';
 import { toaster } from '@/components/ui/toaster';
+import { useCountdown } from '@/hooks/use-now';
 import { authClient } from '@/utils/auth';
 import { requireAnonymous } from '@/utils/auth-guards';
-import { getAppUrl, getLandingPageUrl } from '@/utils/url';
+import { getLandingPageUrl } from '@/utils/url';
+
+const RESEND_COOLDOWN_SECONDS = 60;
 
 const searchSchema = z.object({
   email: z.email().catch(''),
@@ -30,6 +33,8 @@ function VerifyEmailPage() {
   const [otp, setOtp] = useState<string[]>([]);
   const [isVerifying, setIsVerifying] = useState(false);
   const [isSendingCode, setIsSendingCode] = useState(false);
+  const [resendAvailableAt, setResendAvailableAt] = useState<number | null>(null);
+  const resendCooldownSeconds = useCountdown(resendAvailableAt);
 
   const verifyEmail = async (otpValue: string) => {
     const trimmedEmail = emailSearch.trim();
@@ -61,26 +66,30 @@ function VerifyEmailPage() {
   };
 
   const sendCode = async () => {
+    if (resendCooldownSeconds > 0) {
+      return;
+    }
+
     const trimmedEmail = emailSearch.trim();
 
     setIsSendingCode(true);
-    const result = await authClient.sendVerificationEmail({
+    const result = await authClient.emailOtp.sendVerificationOtp({
       email: trimmedEmail,
-      // The link in the email signs the user in, so it ends on /redirect like every other sign-in.
-      callbackURL: getAppUrl() + '/redirect',
+      type: 'email-verification',
     });
     setIsSendingCode(false);
 
     if (result.error) {
       toaster.create({
-        title: result.error.message,
+        title: result.error.message || 'Failed to send verification code',
         type: 'error',
       });
       return;
     }
 
+    setResendAvailableAt(Date.now() + RESEND_COOLDOWN_SECONDS * 1000);
     toaster.create({
-      title: 'Verification email sent',
+      title: 'Verification code sent',
       description: 'Check your inbox for the latest verification code.',
       type: 'success',
     });
@@ -143,8 +152,15 @@ function VerifyEmailPage() {
                       Verify email
                     </Button>
 
-                    <Button variant="surface" loading={isSendingCode} onClick={() => void sendCode()}>
-                      Resend verification email
+                    <Button
+                      variant="surface"
+                      loading={isSendingCode}
+                      disabled={resendCooldownSeconds > 0}
+                      onClick={() => void sendCode()}
+                    >
+                      {resendCooldownSeconds > 0
+                        ? `Resend verification code (${resendCooldownSeconds}s)`
+                        : 'Resend verification code'}
                     </Button>
                   </Stack>
 

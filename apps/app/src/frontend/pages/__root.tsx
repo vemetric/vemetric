@@ -32,7 +32,6 @@ const rootSearchSchema = z.object({
   orgSettings: z.enum(['general', 'billing', 'members', 'api']).optional(),
   pricingDialog: z.boolean().optional(),
   settings: z.enum(['general', 'auth', 'notifications', 'apps']).optional(),
-  changeEmail: z.boolean().optional(),
   error: z.string().optional(),
 });
 
@@ -44,7 +43,7 @@ export const Route = createRootRoute({
 function RootLayout() {
   const location = useLocation();
   const { colorMode } = useColorMode();
-  const { changeEmail, error: errorCode } = Route.useSearch();
+  const { error: errorCode } = Route.useSearch();
   const navigate = useNavigate();
   const isMobile = useBreakpointValue({ base: true, md: false });
   const { data: session, isPending: isSessionLoading } = authClient.useSession();
@@ -101,28 +100,6 @@ function RootLayout() {
       vemetric.resetUser();
     }
   }, [isSessionLoading, session, session?.user?.id, session?.user?.name, session?.user?.image]);
-
-  useEffect(() => {
-    if (changeEmail) {
-      // better-auth appends `error` to the callback URL when the change-email link is rejected
-      // (e.g. INVALID_TOKEN, TOKEN_EXPIRED); the error effect below shows that toast instead.
-      if (!errorCode) {
-        setTimeout(() => {
-          toaster.create({
-            title: 'Email changed',
-            description: 'Your email address has been changed successfully.',
-            type: 'success',
-            duration: 5000,
-          });
-        });
-      }
-      navigate({
-        to: location.pathname,
-        search: (prev) => ({ ...prev, changeEmail: undefined }),
-        replace: true,
-      });
-    }
-  }, [changeEmail, errorCode, location.pathname, navigate]);
 
   useEffect(() => {
     if (errorCode) {

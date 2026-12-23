@@ -71,6 +71,7 @@ createRoot(document.getElementById('root')!).render(
         token={import.meta.env.VITE_VEMETRIC_TOKEN || import.meta.env.VEMETRIC_TOKEN}
         maskPaths={[
           '/p/*',
+          '/p/*/globe',
           '/p/*/users',
           '/p/*/users/*',
           '/p/*/user/*',

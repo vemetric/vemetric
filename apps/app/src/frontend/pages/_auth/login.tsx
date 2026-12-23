@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { InputGroup } from '@/components/ui/input-group';
 import { toaster } from '@/components/ui/toaster';
 import { authClient, loginWithProvider } from '@/utils/auth';
+import { setPendingVerificationEmail } from '@/utils/pending-verification-email';
 import { getAppUrl } from '@/utils/url';
 
 export const Route = createFileRoute('/_auth/login')({
@@ -43,12 +44,13 @@ function Page() {
         onError: (ctx) => {
           setIsLoading(false);
           if (ctx.error.code === 'EMAIL_NOT_VERIFIED') {
+            setPendingVerificationEmail(email);
             toaster.create({
               title: 'Please verify your email before signing in',
               description: 'Enter the verification code we sent to your email.',
               type: 'error',
             });
-            navigate({ to: '/verify-email', search: { email } });
+            navigate({ to: '/verify-email' });
           } else {
             toaster.create({
               title: ctx.error.message,

@@ -6,6 +6,7 @@ import { TbMail, TbLock, TbBrandGithub, TbBrandGoogleFilled } from 'react-icons/
 import { InputGroup } from '@/components/ui/input-group';
 import { toaster } from '@/components/ui/toaster';
 import { authClient, loginWithProvider } from '@/utils/auth';
+import { setPendingVerificationEmail } from '@/utils/pending-verification-email';
 
 export const Route = createFileRoute('/_auth/signup')({
   component: Page,
@@ -40,12 +41,13 @@ function Page() {
           setIsLoading(true);
         },
         onSuccess: async () => {
+          setPendingVerificationEmail(email);
           toaster.create({
             title: 'Signup successful 🎉',
             description: 'Please verify your email before signing in. We just sent you a verification code.',
             type: 'success',
           });
-          navigate({ to: '/verify-email', search: { email } });
+          navigate({ to: '/verify-email' });
         },
         onError: (ctx) => {
           setIsLoading(false);

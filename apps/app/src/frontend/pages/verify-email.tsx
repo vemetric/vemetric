@@ -2,25 +2,20 @@ import { Box, Button, Card, Container, Flex, Heading, Link, PinInput, Stack, Tex
 import { createFileRoute, Link as RouterLink, redirect, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { TbMailCheck } from 'react-icons/tb';
-import { z } from 'zod';
 import { Logo } from '@/components/logo';
 import { toaster } from '@/components/ui/toaster';
 import { useCountdown } from '@/hooks/use-now';
 import { authClient } from '@/utils/auth';
 import { requireAnonymous } from '@/utils/auth-guards';
+import { clearPendingVerificationEmail, getPendingVerificationEmail } from '@/utils/pending-verification-email';
 import { getLandingPageUrl } from '@/utils/url';
 
 const RESEND_COOLDOWN_SECONDS = 60;
 
-const searchSchema = z.object({
-  email: z.email().catch(''),
-});
-
 export const Route = createFileRoute('/verify-email')({
-  validateSearch: searchSchema,
-  beforeLoad: async ({ search }) => {
+  beforeLoad: async () => {
     await requireAnonymous();
-    if (!search.email) {
+    if (!getPendingVerificationEmail()) {
       throw redirect({ to: '/login', replace: true });
     }
   },
@@ -28,7 +23,7 @@ export const Route = createFileRoute('/verify-email')({
 });
 
 function VerifyEmailPage() {
-  const { email: emailSearch } = Route.useSearch();
+  const [email] = useState(() => getPendingVerificationEmail() ?? '');
   const navigate = useNavigate();
   const [otp, setOtp] = useState<string[]>([]);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -37,7 +32,7 @@ function VerifyEmailPage() {
   const resendCooldownSeconds = useCountdown(resendAvailableAt);
 
   const verifyEmail = async (otpValue: string) => {
-    const trimmedEmail = emailSearch.trim();
+    const trimmedEmail = email.trim();
     if (otpValue.length !== 6) {
       toaster.create({
         title: 'Please enter the 6-digit code',
@@ -61,6 +56,7 @@ function VerifyEmailPage() {
       return;
     }
 
+    clearPendingVerificationEmail();
     // Like every sign-in, /redirect continues where the user came from (an app asking for access, an invitation).
     navigate({ to: '/redirect' });
   };
@@ -70,7 +66,7 @@ function VerifyEmailPage() {
       return;
     }
 
-    const trimmedEmail = emailSearch.trim();
+    const trimmedEmail = email.trim();
 
     setIsSendingCode(true);
     const result = await authClient.emailOtp.sendVerificationOtp({
@@ -114,7 +110,7 @@ function VerifyEmailPage() {
                   <Heading size="lg">Verify your email</Heading>
                   <Text color="fg.muted">Enter the 6-digit code we sent to your inbox to activate your account.</Text>
                   <Text color="fg.muted" fontSize="sm">
-                    Code sent to <strong>{emailSearch}</strong>
+                    Code sent to <strong>{email}</strong>
                   </Text>
                 </Stack>
 

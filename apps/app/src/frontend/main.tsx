@@ -85,10 +85,6 @@ createRoot(document.getElementById('root')!).render(
           '/verify-email?email=*',
           '/oauth/consent?*',
           '/login?sig=*&state=*&code_challenge=*&nonce=*&redirect_uri=*&client_id=*&ba_param=*&ba_pl=*&exp=*&ba_iat=*',
-          '/email/confirm-project-deletion?domain=*',
-          '/onboarding/pricing?orgId=*',
-          '/onboarding/project?orgId=*',
-          '/onboarding/waiting?orgId=*',
           '?f=*&me=*&sf=*',
         ]}
       />

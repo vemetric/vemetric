@@ -14,16 +14,6 @@ const codeCardStyle = {
   textAlign: 'center' as const,
 };
 
-const codeLabelStyle = {
-  margin: '0 0 10px 0',
-  fontSize: '11px',
-  fontWeight: '600',
-  letterSpacing: '1.5px',
-  textTransform: 'uppercase' as const,
-  color: '#6d4aff',
-  lineHeight: '16px',
-};
-
 const codeStyle = {
   margin: '0',
   paddingLeft: '10px',
@@ -37,7 +27,7 @@ const codeStyle = {
 };
 
 const codeHintStyle = {
-  margin: '12px 0 0 0',
+  margin: '10px 0 0 0',
   fontSize: '13px',
   lineHeight: '18px',
   color: '#6b7280',
@@ -52,7 +42,6 @@ export const EmailVerificationMail = ({ verificationCode }: Props) => {
           Enter the code below to verify your email address and finish setting up your account:
         </Text>
         <Section style={codeCardStyle}>
-          <Text style={codeLabelStyle}>Verification code</Text>
           <Text style={codeStyle}>{verificationCode}</Text>
           <Text style={codeHintStyle}>Expires in 10 minutes</Text>
         </Section>

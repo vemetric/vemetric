@@ -1,11 +1,65 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { APIError } from 'better-auth/api';
 import { logger } from './backend-logger';
-import { sendEmailChangeVerificationLink, sendEmailVerificationOtp } from './email';
+import { sendEmailChangeVerificationLink, sendEmailVerificationOtp, sendPasswordResetLink } from './email';
 import { emailVerificationRateLimiter } from './rate-limit';
 
 type RateLimiter = typeof emailVerificationRateLimiter;
 
 const EMAIL_VERIFICATION_OTP_TYPE = 'email-verification';
+
+const DEFERRED_ERROR_PATHS = new Set([
+  '/email-otp/send-verification-otp',
+  '/send-verification-email',
+  '/change-email',
+  '/request-password-reset',
+]);
+
+// Better Auth 1.7.x wraps email callbacks (`sendVerificationOTP`, `sendVerificationEmail` in `/change-email`,
+// and `sendResetPassword`) in `runInBackgroundOrAwait`, which catches and swallows every thrown error before
+// returning HTTP 200. We record callback APIErrors here and rethrow them from `hooks.after` (or directly via
+// `runWithEmailErrorCapture` for nested `auth.api.sendVerificationOTP` calls) so clients receive the real error.
+const deferredRequestErrors = new WeakMap<Request, APIError>();
+const emailErrorStore = new AsyncLocalStorage<{ error?: APIError }>();
+
+export function recordDeferredRequestError(request: Request | undefined, error: APIError): void {
+  const capture = emailErrorStore.getStore();
+  if (capture) {
+    capture.error = error;
+  }
+  if (request) {
+    deferredRequestErrors.set(request, error);
+  }
+}
+
+export function consumeDeferredRequestError(request: Request | undefined): APIError | undefined {
+  if (!request) {
+    return undefined;
+  }
+  const error = deferredRequestErrors.get(request);
+  if (error) {
+    deferredRequestErrors.delete(request);
+  }
+  return error;
+}
+
+export async function runWithEmailErrorCapture(fn: () => Promise<unknown>): Promise<void> {
+  const capture: { error?: APIError } = {};
+  await emailErrorStore.run(capture, fn);
+  if (capture.error) {
+    throw capture.error;
+  }
+}
+
+export function throwDeferredRequestError(ctx: { path?: string; request?: Request }): void {
+  if (!ctx.request || !ctx.path || !DEFERRED_ERROR_PATHS.has(ctx.path)) {
+    return;
+  }
+  const error = consumeDeferredRequestError(ctx.request);
+  if (error) {
+    throw error;
+  }
+}
 
 /**
  * Better Auth mints an HS256 JWT for both signup verification and change-email verification.
@@ -96,14 +150,14 @@ export function enforceEmailVerificationRequestGuard(
 }
 
 export async function handleSendVerificationEmail(
-  params: { email: string; url: string; token: string },
+  params: { email: string; url: string; token: string; request?: Request },
   deps: {
     sendVerificationOtp: (email: string) => Promise<void>;
     sendEmailChangeLink?: typeof sendEmailChangeVerificationLink;
     limiter?: RateLimiter;
   },
 ): Promise<void> {
-  const { email, url, token } = params;
+  const { email, url, token, request } = params;
   const {
     sendVerificationOtp,
     sendEmailChangeLink = sendEmailChangeVerificationLink,
@@ -112,22 +166,34 @@ export async function handleSendVerificationEmail(
 
   if (isChangeEmailVerificationToken(token)) {
     const rateLimitKey = `change-email:${email.trim().toLowerCase()}`;
-    acquireEmailVerificationRateLimit(rateLimitKey, 'change-email', limiter);
+    try {
+      acquireEmailVerificationRateLimit(rateLimitKey, 'change-email', limiter);
+    } catch (err) {
+      if (err instanceof APIError) {
+        recordDeferredRequestError(request, err);
+      }
+      throw err;
+    }
 
     try {
       await sendEmailChangeLink(email, url);
-    } catch (err) {
+    } catch {
       limiter.reset(rateLimitKey);
-      throw err;
+      const apiError = new APIError('INTERNAL_SERVER_ERROR', {
+        code: 'EMAIL_SEND_FAILED',
+        message: 'Failed to send verification email. Please try again.',
+      });
+      recordDeferredRequestError(request, apiError);
+      throw apiError;
     }
     return;
   }
 
-  await sendVerificationOtp(email);
+  await runWithEmailErrorCapture(() => sendVerificationOtp(email));
 }
 
 export async function handleSendVerificationOtp(
-  params: { email: string; otp: string; type: string },
+  params: { email: string; otp: string; type: string; request?: Request },
   deps: {
     isEmailAlreadyVerified?: () => Promise<boolean>;
     cleanupUnusedOtp?: () => Promise<void>;
@@ -135,7 +201,7 @@ export async function handleSendVerificationOtp(
     limiter?: RateLimiter;
   } = {},
 ): Promise<void> {
-  const { email, otp, type } = params;
+  const { email, otp, type, request } = params;
   const {
     isEmailAlreadyVerified,
     cleanupUnusedOtp,
@@ -145,10 +211,12 @@ export async function handleSendVerificationOtp(
 
   if (type !== EMAIL_VERIFICATION_OTP_TYPE) {
     logger.error({ type }, 'Rejected unsupported OTP email request');
-    throw new APIError('BAD_REQUEST', {
+    const apiError = new APIError('BAD_REQUEST', {
       code: 'UNSUPPORTED_OTP_TYPE',
       message: 'Unsupported verification type.',
     });
+    recordDeferredRequestError(request, apiError);
+    throw apiError;
   }
 
   if (isEmailAlreadyVerified && (await isEmailAlreadyVerified())) {
@@ -166,9 +234,30 @@ export async function handleSendVerificationOtp(
     await sendOtpEmail(email, otp);
   } catch {
     limiter.reset(normalizedEmail);
-    throw new APIError('INTERNAL_SERVER_ERROR', {
+    const apiError = new APIError('INTERNAL_SERVER_ERROR', {
       code: 'EMAIL_SEND_FAILED',
       message: 'Failed to send verification email. Please try again.',
     });
+    recordDeferredRequestError(request, apiError);
+    throw apiError;
+  }
+}
+
+export async function handleSendPasswordReset(
+  params: { email: string; name: string; url: string; request?: Request },
+  deps: { sendResetEmail?: typeof sendPasswordResetLink } = {},
+): Promise<void> {
+  const { email, name, url, request } = params;
+  const { sendResetEmail = sendPasswordResetLink } = deps;
+
+  try {
+    await sendResetEmail(email, name, url);
+  } catch {
+    const apiError = new APIError('INTERNAL_SERVER_ERROR', {
+      code: 'EMAIL_SEND_FAILED',
+      message: 'Failed to send password reset email. Please try again.',
+    });
+    recordDeferredRequestError(request, apiError);
+    throw apiError;
   }
 }

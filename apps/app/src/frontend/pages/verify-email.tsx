@@ -1,10 +1,11 @@
 import { Box, Button, Card, Container, Flex, Heading, Link, PinInput, Stack, Text } from '@chakra-ui/react';
 import { createFileRoute, Link as RouterLink, redirect, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { TbMailCheck } from 'react-icons/tb';
 import { z } from 'zod';
 import { Logo } from '@/components/logo';
 import { toaster } from '@/components/ui/toaster';
+import { useCountdown } from '@/hooks/use-now';
 import { authClient } from '@/utils/auth';
 import { requireAnonymous } from '@/utils/auth-guards';
 import { getLandingPageUrl } from '@/utils/url';
@@ -32,19 +33,8 @@ function VerifyEmailPage() {
   const [otp, setOtp] = useState<string[]>([]);
   const [isVerifying, setIsVerifying] = useState(false);
   const [isSendingCode, setIsSendingCode] = useState(false);
-  const [resendCooldownSeconds, setResendCooldownSeconds] = useState(0);
-
-  useEffect(() => {
-    if (resendCooldownSeconds <= 0) {
-      return;
-    }
-
-    const timer = window.setInterval(() => {
-      setResendCooldownSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-
-    return () => window.clearInterval(timer);
-  }, [resendCooldownSeconds]);
+  const [resendAvailableAt, setResendAvailableAt] = useState<number | null>(null);
+  const resendCooldownSeconds = useCountdown(resendAvailableAt);
 
   const verifyEmail = async (otpValue: string) => {
     const trimmedEmail = emailSearch.trim();
@@ -97,7 +87,7 @@ function VerifyEmailPage() {
       return;
     }
 
-    setResendCooldownSeconds(RESEND_COOLDOWN_SECONDS);
+    setResendAvailableAt(Date.now() + RESEND_COOLDOWN_SECONDS * 1000);
     toaster.create({
       title: 'Verification code sent',
       description: 'Check your inbox for the latest verification code.',

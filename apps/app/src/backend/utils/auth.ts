@@ -13,11 +13,12 @@ import { customSession, emailOTP, lastLoginMethod } from 'better-auth/plugins';
 import { dbOrganization, prismaClient } from 'database';
 import {
   enforceEmailVerificationRequestGuard,
+  handleSendPasswordReset,
   handleSendVerificationEmail,
   handleSendVerificationOtp,
+  throwDeferredRequestError,
 } from './auth-email';
 import { logger } from './backend-logger';
-import { sendPasswordResetLink } from './email';
 import { MCP_SCOPES, OAUTH_ACCESS_TOKEN_PREFIX, OAUTH_CONSENT_PAGE, OAUTH_REFRESH_TOKEN_PREFIX } from './oauth-consts';
 import { vemetric } from './vemetric-client';
 
@@ -63,17 +64,17 @@ const options = {
     enabled: true,
     minPasswordLength: 8,
     requireEmailVerification: isLocalhost ? false : true,
-    sendResetPassword: async ({ user, url }) => {
-      await sendPasswordResetLink(user.email, user.name, url);
+    sendResetPassword: async ({ user, url }, request) => {
+      await handleSendPasswordReset({ email: user.email, name: user.name, url, request });
     },
   },
   emailVerification: {
     sendOnSignUp: true,
     sendOnSignIn: false,
     autoSignInAfterVerification: true,
-    sendVerificationEmail: async ({ user, url, token }) => {
+    sendVerificationEmail: async ({ user, url, token }, request) => {
       await handleSendVerificationEmail(
-        { email: user.email, url, token },
+        { email: user.email, url, token, request },
         {
           sendVerificationOtp: async (email) => {
             await auth.api.sendVerificationOTP({
@@ -93,6 +94,9 @@ const options = {
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
       enforceEmailVerificationRequestGuard(ctx);
+    }),
+    after: createAuthMiddleware(async (ctx) => {
+      throwDeferredRequestError(ctx);
     }),
   },
   databaseHooks: {
@@ -163,7 +167,7 @@ const options = {
       sendVerificationOTP: async ({ email, otp, type }, ctx) => {
         const normalizedEmail = email.trim().toLowerCase();
         await handleSendVerificationOtp(
-          { email, otp, type },
+          { email, otp, type, request: ctx?.request },
           {
             isEmailAlreadyVerified: async () => {
               const record = await ctx?.context.internalAdapter.findUserByEmail(normalizedEmail);

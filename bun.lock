@@ -40,7 +40,7 @@
         "@vemetric/logger": "workspace:*",
         "@vemetric/node": "0.3.0",
         "@vemetric/queues": "workspace:*",
-        "@vemetric/react": "0.6.1",
+        "@vemetric/react": "0.7.2",
         "better-auth": "~1.7.31",
         "clickhouse": "workspace:*",
         "cobe": "^2.0.1",
@@ -1395,7 +1395,7 @@
 
     "@vemetric/queues": ["@vemetric/queues@workspace:packages/queues"],
 
-    "@vemetric/react": ["@vemetric/react@0.6.1", "", { "peerDependencies": { "react": "^18 || ^19" }, "optionalPeers": ["react"] }, "sha512-BNI4S3dWdlfSMHPIYef220P4yP/kTz64/N/k8uzMCZYIlZmCl31WuTOXnjvpbKh7lU0m6wFA2fmqX1ri/Kd8Uw=="],
+    "@vemetric/react": ["@vemetric/react@0.7.2", "", { "peerDependencies": { "react": "^18 || ^19" }, "optionalPeers": ["react"] }, "sha512-3b8NmexC8vsW4lyHEN2BZYENOlrtZpk6J/qRQk/W6hPhoxBTNWTE9Bw6ylsxSs6ZIZNCREjXbhl42q3yVipkNQ=="],
 
     "@visulima/boxen": ["@visulima/boxen@2.0.10", "", { "os": [ "linux", "win32", "darwin", ] }, "sha512-ljghUzl32eUxIixARh8HBBJ2SXz2mJoD7C7Tl9/AEerN/PNihq1PMkzX/QPvMYOXpKrwoPt8ISNOc2EUacX5Wg=="],
 

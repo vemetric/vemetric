@@ -70,8 +70,5 @@ export function createRateLimiter(cooldownMs: number) {
   };
 }
 
-// 1 minute cooldown for email verification resends
-export const emailVerificationRateLimiter = createRateLimiter(60 * 1000);
-
 // 5 minute cooldown for project deletion emails
 export const projectDeletionRateLimiter = createRateLimiter(5 * 60 * 1000);

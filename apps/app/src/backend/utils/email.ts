@@ -37,13 +37,11 @@ export async function sendEmailVerificationOtp(userEmail: string, verificationCo
   });
 }
 
-export async function sendEmailChangeVerificationLink(userEmail: string, url: string) {
-  const verificationLink = url.replace('callbackURL=/', `callbackURL=${getVemetricUrl('app')}/`);
-
+export async function sendEmailChangeOtp(userEmail: string, verificationCode: string) {
   await sendTransactionalMailOrThrow(userEmail, {
     template: 'emailChange',
     props: {
-      verificationLink,
+      verificationCode,
     },
   });
 }

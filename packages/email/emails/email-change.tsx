@@ -1,18 +1,16 @@
-import { Button, Section, Text } from '@react-email/components';
-import { BaseTemplate, buttonStyle, textStyle } from './base-template';
+import { Section, Text } from '@react-email/components';
+import { BaseTemplate, OtpCodeCard, textStyle } from './base-template';
 
 interface Props {
-  verificationLink: string;
+  verificationCode: string;
 }
 
-export const EmailChangeMail = ({ verificationLink }: Props) => {
+export const EmailChangeMail = ({ verificationCode }: Props) => {
   return (
     <BaseTemplate previewText="Hey, please confirm your new email address.">
       <Section>
-        <Text style={textStyle}>Hey, please verify your new email address by clicking the button below:</Text>
-        <Button style={buttonStyle} href={verificationLink}>
-          Verify your email address
-        </Button>
+        <Text style={textStyle}>Hey, enter the code below to verify your new email address:</Text>
+        <OtpCodeCard code={verificationCode} />
         <Text style={textStyle}>
           Please don&apos;t hesitate to reach out if something is unclear or you have any questions.
         </Text>
@@ -23,7 +21,7 @@ export const EmailChangeMail = ({ verificationLink }: Props) => {
 };
 
 EmailChangeMail.PreviewProps = {
-  verificationLink: 'https://vemetric.com',
+  verificationCode: '123456',
 } as Props;
 
 export default EmailChangeMail;

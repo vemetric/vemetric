@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  sendEmailChangeVerificationLink,
+  sendEmailChangeOtp,
   sendEmailVerificationOtp,
   sendPasswordResetLink,
   sendProjectDeletionConfirmation,
@@ -85,23 +85,19 @@ describe('backend email helpers', () => {
     });
   });
 
-  describe('sendEmailChangeVerificationLink', () => {
-    it('sends the emailChange template with resolved callbackURL', async () => {
+  describe('sendEmailChangeOtp', () => {
+    it('sends the emailChange template with verificationCode', async () => {
       mockSendTransactionalMail.mockResolvedValue({
         success: true,
         response: { ErrorCode: 0, Message: 'OK', MessageID: 'pm-change', SubmittedAt: '2026-12-23T16:00:00Z' },
       });
 
-      await sendEmailChangeVerificationLink(
-        'new@example.com',
-        'https://app.vemetric.com/_api/auth/verify-email?token=abc&callbackURL=/',
-      );
+      await sendEmailChangeOtp('new@example.com', '123456');
 
       expect(mockSendTransactionalMail).toHaveBeenCalledWith('new@example.com', {
         template: 'emailChange',
         props: {
-          verificationLink:
-            'https://app.vemetric.com/_api/auth/verify-email?token=abc&callbackURL=https://app.vemetric.com/',
+          verificationCode: '123456',
         },
       });
     });
@@ -112,9 +108,9 @@ describe('backend email helpers', () => {
         response: { ErrorCode: -1, Message: 'Network timeout', MessageID: '', SubmittedAt: '2026-12-23T16:00:00Z' },
       });
 
-      await expect(
-        sendEmailChangeVerificationLink('new@example.com', 'https://app.vemetric.com/_api/auth/verify-email?token=abc'),
-      ).rejects.toThrow('Failed to send emailChange email: Network timeout');
+      await expect(sendEmailChangeOtp('new@example.com', '123456')).rejects.toThrow(
+        'Failed to send emailChange email: Network timeout',
+      );
       expect(mockLoggerError).toHaveBeenCalledOnce();
     });
   });

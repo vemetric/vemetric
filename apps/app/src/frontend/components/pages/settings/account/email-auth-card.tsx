@@ -1,10 +1,13 @@
-import { Box, Button, Card, Flex, Input, Stack, Text, Field, Badge } from '@chakra-ui/react';
+import { Box, Button, Card, Flex, Input, PinInput, Stack, Text, Field, Badge } from '@chakra-ui/react';
 import { useEffect, useState } from 'react';
 import { TbAt, TbCheck, TbLock, TbMail } from 'react-icons/tb';
 import { InputGroup } from '@/components/ui/input-group';
 import { toaster } from '@/components/ui/toaster';
+import { useCountdown } from '@/hooks/use-now';
 import { authClient } from '@/utils/auth';
 import { getAppUrl } from '@/utils/url';
+
+const RESEND_COOLDOWN_SECONDS = 60;
 
 interface EmailAuthCardProps {
   email: string;
@@ -18,6 +21,10 @@ export const EmailAuthCard = ({ email: initialEmail, hasPassword, onUpdate }: Em
   const [isEmailLoading, setIsEmailLoading] = useState(false);
   const [isPasswordLoading, setIsPasswordLoading] = useState(false);
   const [email, setEmail] = useState(initialEmail);
+  const [pendingNewEmail, setPendingNewEmail] = useState<string | null>(null);
+  const [emailOtp, setEmailOtp] = useState<string[]>([]);
+  const [resendAvailableAt, setResendAvailableAt] = useState<number | null>(null);
+  const resendCooldownSeconds = useCountdown(resendAvailableAt);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [sentResetLink, setSentResetLink] = useState(false);
@@ -26,14 +33,48 @@ export const EmailAuthCard = ({ email: initialEmail, hasPassword, onUpdate }: Em
     setEmail(initialEmail);
   }, [initialEmail]);
 
-  const handleEmailUpdate = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const resetEmailForm = () => {
+    setShowEmailForm(false);
+    setPendingNewEmail(null);
+    setEmailOtp([]);
+    setResendAvailableAt(null);
+    setEmail(initialEmail);
+  };
 
-    if (email === initialEmail) {
+  const requestEmailChangeCode = async (targetEmail: string) => {
+    setIsEmailLoading(true);
+    const result = await authClient.emailOtp.requestEmailChange({
+      newEmail: targetEmail,
+    });
+    setIsEmailLoading(false);
+
+    if (result.error) {
+      toaster.create({
+        title: result.error.message || 'Failed to send verification code',
+        type: 'error',
+      });
       return;
     }
 
-    if (!email.includes('@')) {
+    setPendingNewEmail(targetEmail);
+    setEmailOtp([]);
+    setResendAvailableAt(Date.now() + RESEND_COOLDOWN_SECONDS * 1000);
+    toaster.create({
+      title: 'Verification code sent',
+      description: 'Check your new inbox for the 6-digit code.',
+      type: 'success',
+    });
+  };
+
+  const handleEmailUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    const trimmedEmail = email.trim();
+    if (trimmedEmail === initialEmail) {
+      return;
+    }
+
+    if (!trimmedEmail.includes('@')) {
       toaster.create({
         title: 'Please enter a valid email address',
         type: 'error',
@@ -41,10 +82,29 @@ export const EmailAuthCard = ({ email: initialEmail, hasPassword, onUpdate }: Em
       return;
     }
 
+    await requestEmailChangeCode(trimmedEmail);
+  };
+
+  const handleVerifyEmailChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!pendingNewEmail) {
+      return;
+    }
+
+    const otpValue = emailOtp.join('');
+    if (otpValue.length !== 6) {
+      toaster.create({
+        title: 'Please enter the 6-digit code',
+        type: 'error',
+      });
+      return;
+    }
+
     setIsEmailLoading(true);
-    const result = await authClient.changeEmail({
-      newEmail: email,
-      callbackURL: getAppUrl() + '/?changeEmail=true',
+    const result = await authClient.emailOtp.changeEmail({
+      newEmail: pendingNewEmail,
+      otp: otpValue,
     });
     setIsEmailLoading(false);
 
@@ -53,14 +113,16 @@ export const EmailAuthCard = ({ email: initialEmail, hasPassword, onUpdate }: Em
         title: result.error.message || 'Failed to update email',
         type: 'error',
       });
-    } else {
-      setShowEmailForm(false);
-      toaster.create({
-        title: 'Verification email sent to your new address',
-        description: 'Please check your inbox and verify the new email.',
-        type: 'success',
-      });
+      return;
     }
+
+    resetEmailForm();
+    await onUpdate();
+    toaster.create({
+      title: 'Email changed',
+      description: 'Your email address has been changed successfully.',
+      type: 'success',
+    });
   };
 
   const handlePasswordChange = async (e: React.FormEvent) => {
@@ -168,7 +230,11 @@ export const EmailAuthCard = ({ email: initialEmail, hasPassword, onUpdate }: Em
             {initialEmail}
           </Text>
           <Flex gap={2}>
-            <Button size="sm" variant="surface" onClick={() => setShowEmailForm(!showEmailForm)}>
+            <Button
+              size="sm"
+              variant="surface"
+              onClick={() => (showEmailForm ? resetEmailForm() : setShowEmailForm(true))}
+            >
               Change email
             </Button>
             {hasPassword ? (
@@ -189,7 +255,7 @@ export const EmailAuthCard = ({ email: initialEmail, hasPassword, onUpdate }: Em
           </Flex>
         </Flex>
 
-        {showEmailForm && (
+        {showEmailForm && !pendingNewEmail && (
           <Box mt={4} pt={4} borderTopWidth="1px" borderColor="border.muted" as="form" onSubmit={handleEmailUpdate}>
             <Stack gap={3}>
               <Field.Root>
@@ -203,15 +269,76 @@ export const EmailAuthCard = ({ email: initialEmail, hasPassword, onUpdate }: Em
                     disabled={isEmailLoading}
                   />
                 </InputGroup>
-                <Field.HelperText>A verification email will be sent to the new address.</Field.HelperText>
+                <Field.HelperText>We&apos;ll send a 6-digit verification code to the new address.</Field.HelperText>
               </Field.Root>
               <Flex gap={2} justifyContent="flex-end">
-                <Button size="sm" variant="ghost" onClick={() => setShowEmailForm(false)}>
+                <Button size="sm" variant="ghost" onClick={resetEmailForm}>
                   Cancel
                 </Button>
-                <Button type="submit" size="sm" loading={isEmailLoading} disabled={email === initialEmail}>
-                  Update Email
+                <Button type="submit" size="sm" loading={isEmailLoading} disabled={email.trim() === initialEmail}>
+                  Send code
                 </Button>
+              </Flex>
+            </Stack>
+          </Box>
+        )}
+
+        {showEmailForm && pendingNewEmail && (
+          <Box
+            mt={4}
+            pt={4}
+            borderTopWidth="1px"
+            borderColor="border.muted"
+            as="form"
+            onSubmit={handleVerifyEmailChange}
+          >
+            <Stack gap={3}>
+              <Text fontSize="sm" color="fg.muted">
+                Enter the 6-digit code sent to <strong>{pendingNewEmail}</strong>
+              </Text>
+              <PinInput.Root
+                variant="subtle"
+                type="numeric"
+                otp
+                count={6}
+                value={emailOtp}
+                onValueChange={(details) => setEmailOtp(details.value)}
+              >
+                <PinInput.HiddenInput />
+                <PinInput.Control>
+                  <PinInput.Input index={0} />
+                  <PinInput.Input index={1} />
+                  <PinInput.Input index={2} />
+                  <PinInput.Input index={3} />
+                  <PinInput.Input index={4} />
+                  <PinInput.Input index={5} />
+                </PinInput.Control>
+              </PinInput.Root>
+              <Flex gap={2} justifyContent="space-between" align="center" flexWrap="wrap">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={isEmailLoading || resendCooldownSeconds > 0}
+                  onClick={() => void requestEmailChangeCode(pendingNewEmail)}
+                >
+                  {resendCooldownSeconds > 0 ? `Resend code (${resendCooldownSeconds}s)` : 'Resend code'}
+                </Button>
+                <Flex gap={2}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={isEmailLoading}
+                    onClick={() => {
+                      setPendingNewEmail(null);
+                      setEmailOtp([]);
+                    }}
+                  >
+                    Back
+                  </Button>
+                  <Button type="submit" size="sm" loading={isEmailLoading}>
+                    Verify &amp; update
+                  </Button>
+                </Flex>
               </Flex>
             </Stack>
           </Box>

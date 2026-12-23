@@ -8,17 +8,11 @@ import { addToQueue } from '@vemetric/queues/queue-utils';
 import type { BetterAuthOptions } from 'better-auth';
 import { betterAuth } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
-import { createAuthMiddleware } from 'better-auth/api';
+import { APIError } from 'better-auth/api';
 import { customSession, emailOTP, lastLoginMethod } from 'better-auth/plugins';
 import { dbOrganization, prismaClient } from 'database';
-import {
-  enforceEmailVerificationRequestGuard,
-  handleSendPasswordReset,
-  handleSendVerificationEmail,
-  handleSendVerificationOtp,
-  throwDeferredRequestError,
-} from './auth-email';
 import { logger } from './backend-logger';
+import { sendEmailChangeOtp, sendEmailVerificationOtp, sendPasswordResetLink } from './email';
 import { MCP_SCOPES, OAUTH_ACCESS_TOKEN_PREFIX, OAUTH_CONSENT_PAGE, OAUTH_REFRESH_TOKEN_PREFIX } from './oauth-consts';
 import { vemetric } from './vemetric-client';
 
@@ -33,9 +27,6 @@ const options = {
     provider: 'postgresql',
   }),
   user: {
-    changeEmail: {
-      enabled: true,
-    },
     additionalFields: {
       receiveEmailTips: {
         type: 'boolean',
@@ -64,40 +55,17 @@ const options = {
     enabled: true,
     minPasswordLength: 8,
     requireEmailVerification: isLocalhost ? false : true,
-    sendResetPassword: async ({ user, url }, request) => {
-      await handleSendPasswordReset({ email: user.email, name: user.name, url, request });
+    sendResetPassword: async ({ user, url }) => {
+      await sendPasswordResetLink(user.email, user.name, url);
     },
   },
   emailVerification: {
     sendOnSignUp: true,
     sendOnSignIn: false,
     autoSignInAfterVerification: true,
-    sendVerificationEmail: async ({ user, url, token }, request) => {
-      await handleSendVerificationEmail(
-        { email: user.email, url, token, request },
-        {
-          sendVerificationOtp: async (email) => {
-            await auth.api.sendVerificationOTP({
-              body: {
-                email,
-                type: 'email-verification',
-              },
-            });
-          },
-        },
-      );
-    },
     async afterEmailVerification(user) {
       await queueNoProjectDrip(user.id);
     },
-  },
-  hooks: {
-    before: createAuthMiddleware(async (ctx) => {
-      enforceEmailVerificationRequestGuard(ctx);
-    }),
-    after: createAuthMiddleware(async (ctx) => {
-      throwDeferredRequestError(ctx);
-    }),
   },
   databaseHooks: {
     user: {
@@ -153,33 +121,36 @@ const options = {
     }),
     // Client ID Metadata Documents: newer MCP clients use an https URL to their metadata as client_id.
     cimd({ fetchClientMetadataResource, metadataProfile: 'mcp-2026-07-28' }),
-    // Signup verification is OTP-only (no clickable GET verification link that corporate email scanners can consume).
-    // `overrideDefaultEmailVerification` is intentionally left `false` because Better Auth 1.7.x overwrites
-    // `emailVerification.sendVerificationEmail` in plugin init, which breaks `user.changeEmail`. Instead,
-    // `emailVerification.sendVerificationEmail` above routes change-email tokens to the change-email link flow and
-    // delegates all signup/verification requests to `auth.api.sendVerificationOTP`.
     emailOTP({
+      overrideDefaultEmailVerification: true,
       disableSignUp: true,
-      sendVerificationOnSignUp: false,
       expiresIn: 600,
       allowedAttempts: 5,
       resendStrategy: 'reuse',
+      changeEmail: {
+        enabled: true,
+      },
       sendVerificationOTP: async ({ email, otp, type }, ctx) => {
-        const normalizedEmail = email.trim().toLowerCase();
-        await handleSendVerificationOtp(
-          { email, otp, type, request: ctx?.request },
-          {
-            isEmailAlreadyVerified: async () => {
-              const record = await ctx?.context.internalAdapter.findUserByEmail(normalizedEmail);
-              return Boolean(record?.user.emailVerified);
-            },
-            cleanupUnusedOtp: async () => {
-              await ctx?.context.internalAdapter.deleteVerificationByIdentifier(
-                `email-verification-otp-${normalizedEmail}`,
-              );
-            },
-          },
-        );
+        if (type === 'email-verification') {
+          const normalizedEmail = email.toLowerCase();
+          const record = await ctx?.context.internalAdapter.findUserByEmail(normalizedEmail);
+          if (record?.user.emailVerified) {
+            await ctx?.context.internalAdapter.deleteVerificationByIdentifier(
+              `email-verification-otp-${normalizedEmail}`,
+            );
+            return;
+          }
+          await sendEmailVerificationOtp(email, otp);
+          return;
+        }
+
+        if (type === 'change-email') {
+          await sendEmailChangeOtp(email, otp);
+          return;
+        }
+
+        logger.error({ type }, 'Rejected unsupported OTP email request');
+        throw new APIError('BAD_REQUEST', { message: 'Unsupported verification type.' });
       },
     }),
   ],

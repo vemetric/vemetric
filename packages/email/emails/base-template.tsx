@@ -111,6 +111,41 @@ export const anchorStyle = {
   color: '#8458fd',
 };
 
+const otpCardStyle = {
+  margin: '24px 0',
+  borderRadius: '12px',
+  border: '1px solid #e4dcff',
+  backgroundColor: '#f7f5ff',
+  padding: '24px 20px',
+  textAlign: 'center' as const,
+};
+
+const otpCodeStyle = {
+  margin: '0',
+  paddingLeft: '10px',
+  fontFamily: "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, Courier, monospace",
+  fontSize: '36px',
+  lineHeight: '44px',
+  fontWeight: '700',
+  letterSpacing: '10px',
+  color: '#1a1625',
+  textAlign: 'center' as const,
+};
+
+const otpHintStyle = {
+  margin: '10px 0 0 0',
+  fontSize: '13px',
+  lineHeight: '18px',
+  color: '#6b7280',
+};
+
+export const OtpCodeCard = ({ code, hint = 'Expires in 10 minutes' }: { code: string; hint?: string }) => (
+  <Section style={otpCardStyle}>
+    <Text style={otpCodeStyle}>{code}</Text>
+    <Text style={otpHintStyle}>{hint}</Text>
+  </Section>
+);
+
 const blackStyle = {
   color: '#000',
 };

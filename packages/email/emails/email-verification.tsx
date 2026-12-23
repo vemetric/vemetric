@@ -1,9 +1,8 @@
-import { Link, Section, Text } from '@react-email/components';
-import { BaseTemplate, anchorStyle, textStyle } from './base-template';
+import { Section, Text } from '@react-email/components';
+import { BaseTemplate, textStyle } from './base-template';
 
 interface Props {
-  verificationLink: string;
-  verificationCode?: string;
+  verificationCode: string;
 }
 
 const codeStyle = {
@@ -19,20 +18,14 @@ const codeStyle = {
   color: '#1a202c',
 };
 
-export const EmailVerificationMail = ({ verificationLink, verificationCode }: Props) => {
+export const EmailVerificationMail = ({ verificationCode }: Props) => {
   return (
     <BaseTemplate previewText="Hey, thanks for signing up for Vemetric!">
       <Section>
         <Text style={textStyle}>Hey, thanks for signing up for Vemetric!</Text>
-        <Text style={textStyle}>Please verify your email address with this 6-digit code:</Text>
-        <Text style={codeStyle}>{verificationCode ?? '------'}</Text>
-        <Text style={textStyle}>
-          Or open this{' '}
-          <Link href={verificationLink} style={anchorStyle}>
-            verification link
-          </Link>
-          .
-        </Text>
+        <Text style={textStyle}>Please verify your email address by entering this 6-digit code:</Text>
+        <Text style={codeStyle}>{verificationCode}</Text>
+        <Text style={textStyle}>This code expires in 10 minutes.</Text>
         <Text style={textStyle}>
           I hope that the onboarding process is clear and easy to follow, but please don&apos;t hesitate to reach out if
           you have any questions.
@@ -43,7 +36,6 @@ export const EmailVerificationMail = ({ verificationLink, verificationCode }: Pr
 };
 
 EmailVerificationMail.PreviewProps = {
-  verificationLink: 'https://vemetric.com',
   verificationCode: '123456',
 } as Props;
 

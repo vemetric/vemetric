@@ -8,12 +8,17 @@ import { addToQueue } from '@vemetric/queues/queue-utils';
 import type { BetterAuthOptions } from 'better-auth';
 import { betterAuth } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
+import { createAuthMiddleware } from 'better-auth/api';
 import { customSession, emailOTP, lastLoginMethod } from 'better-auth/plugins';
 import { dbOrganization, prismaClient } from 'database';
+import {
+  enforceEmailVerificationRequestGuard,
+  handleSendVerificationEmail,
+  handleSendVerificationOtp,
+} from './auth-email';
 import { logger } from './backend-logger';
-import { sendEmailVerificationLink, sendPasswordResetLink } from './email';
+import { sendPasswordResetLink } from './email';
 import { MCP_SCOPES, OAUTH_ACCESS_TOKEN_PREFIX, OAUTH_CONSENT_PAGE, OAUTH_REFRESH_TOKEN_PREFIX } from './oauth-consts';
-import { emailVerificationRateLimiter } from './rate-limit';
 import { vemetric } from './vemetric-client';
 
 export const TRUSTED_ORIGINS = [getVemetricUrl('app'), getVemetricUrl()];
@@ -66,21 +71,29 @@ const options = {
     sendOnSignUp: true,
     sendOnSignIn: false,
     autoSignInAfterVerification: true,
-    sendVerificationEmail: async ({ user, url }) => {
-      if (!emailVerificationRateLimiter.tryAcquire(user.email)) {
-        return;
-      }
-      const isChangeEmailVerification = url.includes('changeEmail');
-      const verificationCode = isChangeEmailVerification ? undefined : await createEmailVerificationOtp(user.email);
-      if (!isChangeEmailVerification && !verificationCode) {
-        logger.error({ email: user.email }, 'Failed to resolve verification OTP for combined verification email');
-        throw new Error('Failed to resolve verification OTP');
-      }
-      await sendEmailVerificationLink(user.email, url, verificationCode);
+    sendVerificationEmail: async ({ user, url, token }) => {
+      await handleSendVerificationEmail(
+        { email: user.email, url, token },
+        {
+          sendVerificationOtp: async (email) => {
+            await auth.api.sendVerificationOTP({
+              body: {
+                email,
+                type: 'email-verification',
+              },
+            });
+          },
+        },
+      );
     },
     async afterEmailVerification(user) {
       await queueNoProjectDrip(user.id);
     },
+  },
+  hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      enforceEmailVerificationRequestGuard(ctx);
+    }),
   },
   databaseHooks: {
     user: {
@@ -136,14 +149,33 @@ const options = {
     }),
     // Client ID Metadata Documents: newer MCP clients use an https URL to their metadata as client_id.
     cimd({ fetchClientMetadataResource, metadataProfile: 'mcp-2026-07-28' }),
+    // Signup verification is OTP-only (no clickable GET verification link that corporate email scanners can consume).
+    // `overrideDefaultEmailVerification` is intentionally left `false` because Better Auth 1.7.x overwrites
+    // `emailVerification.sendVerificationEmail` in plugin init, which breaks `user.changeEmail`. Instead,
+    // `emailVerification.sendVerificationEmail` above routes change-email tokens to the change-email link flow and
+    // delegates all signup/verification requests to `auth.api.sendVerificationOTP`.
     emailOTP({
+      disableSignUp: true,
       sendVerificationOnSignUp: false,
-      sendVerificationOTP: async ({ email, type }) => {
-        logger.error(
-          { email, type },
-          'Unexpected OTP-only verification email request. Use sendVerificationEmail flow.',
+      expiresIn: 600,
+      allowedAttempts: 5,
+      resendStrategy: 'reuse',
+      sendVerificationOTP: async ({ email, otp, type }, ctx) => {
+        const normalizedEmail = email.trim().toLowerCase();
+        await handleSendVerificationOtp(
+          { email, otp, type },
+          {
+            isEmailAlreadyVerified: async () => {
+              const record = await ctx?.context.internalAdapter.findUserByEmail(normalizedEmail);
+              return Boolean(record?.user.emailVerified);
+            },
+            cleanupUnusedOtp: async () => {
+              await ctx?.context.internalAdapter.deleteVerificationByIdentifier(
+                `email-verification-otp-${normalizedEmail}`,
+              );
+            },
+          },
         );
-        throw new Error('OTP-only verification email flow is disabled.');
       },
     }),
   ],
@@ -191,32 +223,6 @@ export const auth = betterAuth({
     }, options),
   ],
 });
-
-async function createEmailVerificationOtp(email: string): Promise<string | undefined> {
-  try {
-    return await auth.api.createVerificationOTP({
-      body: {
-        email,
-        type: 'email-verification',
-      },
-    });
-  } catch (err) {
-    logger.warn({ err, email }, 'Failed to create verification OTP, attempting to reuse existing OTP');
-  }
-
-  try {
-    const existing = await auth.api.getVerificationOTP({
-      query: {
-        email,
-        type: 'email-verification',
-      },
-    });
-    return existing.otp ?? undefined;
-  } catch (err) {
-    logger.error({ err, email }, 'Failed to read existing email verification OTP');
-    return undefined;
-  }
-}
 
 async function queueNoProjectDrip(userId: string) {
   try {

@@ -6,7 +6,6 @@ import { TbMail, TbLock, TbBrandGithub, TbBrandGoogleFilled } from 'react-icons/
 import { InputGroup } from '@/components/ui/input-group';
 import { toaster } from '@/components/ui/toaster';
 import { authClient, loginWithProvider } from '@/utils/auth';
-import { getAppUrl } from '@/utils/url';
 
 export const Route = createFileRoute('/_auth/signup')({
   component: Page,
@@ -35,9 +34,6 @@ function Page() {
         email,
         password,
         name: '',
-        // Where the verification link in the email leads. It signs the user in, so it ends on /redirect like every
-        // other sign-in, which continues where the user came from (an app asking for access, an invitation).
-        callbackURL: getAppUrl() + '/redirect',
       },
       {
         onRequest: () => {

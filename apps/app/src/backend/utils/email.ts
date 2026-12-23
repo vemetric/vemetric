@@ -1,32 +1,55 @@
 import { createProjectDeletionToken } from '@vemetric/common/email-token';
 import { getVemetricUrl } from '@vemetric/common/env';
-import { sendTransactionalMail } from '@vemetric/email/transactional';
+import { sendTransactionalMail, type TemplateData, type TemplateName } from '@vemetric/email/transactional';
+import { logger } from './backend-logger';
 
-export async function sendEmailVerificationLink(userEmail: string, url: string, verificationCode?: string) {
-  const changeEmail = url.includes('changeEmail');
-  const verificationLink = url.replace('callbackURL=/', `callbackURL=${getVemetricUrl('app')}/`);
+async function sendTransactionalMailOrThrow<T extends TemplateName>(userEmail: string, templateData: TemplateData<T>) {
+  const result = await sendTransactionalMail(userEmail, templateData);
 
-  if (changeEmail) {
-    await sendTransactionalMail(userEmail, {
-      template: 'emailChange',
-      props: {
-        verificationLink,
+  if (!result.success) {
+    logger.error(
+      {
+        template: templateData.template,
+        errorCode: result.response.ErrorCode,
+        message: result.response.Message,
+        messageId: result.response.MessageID,
       },
-    });
-    return;
+      'Failed to send transactional email',
+    );
+    throw new Error(`Failed to send ${templateData.template} email: ${result.response.Message}`);
   }
 
-  await sendTransactionalMail(userEmail, {
+  logger.info(
+    {
+      template: templateData.template,
+      messageId: result.response.MessageID,
+    },
+    'Transactional email sent',
+  );
+}
+
+export async function sendEmailVerificationOtp(userEmail: string, verificationCode: string) {
+  await sendTransactionalMailOrThrow(userEmail, {
     template: 'emailVerification',
     props: {
-      verificationLink,
       verificationCode,
     },
   });
 }
 
+export async function sendEmailChangeVerificationLink(userEmail: string, url: string) {
+  const verificationLink = url.replace('callbackURL=/', `callbackURL=${getVemetricUrl('app')}/`);
+
+  await sendTransactionalMailOrThrow(userEmail, {
+    template: 'emailChange',
+    props: {
+      verificationLink,
+    },
+  });
+}
+
 export async function sendPasswordResetLink(userEmail: string, userFirstName: string, url: string) {
-  await sendTransactionalMail(userEmail, {
+  await sendTransactionalMailOrThrow(userEmail, {
     template: 'passwordReset',
     props: {
       firstName: userFirstName,
@@ -46,7 +69,7 @@ export async function sendProjectDeletionConfirmation(
   const token = createProjectDeletionToken(projectId, userId);
   const confirmationLink = `${getVemetricUrl('app')}/_api/email/confirm-project-deletion?token=${encodeURIComponent(token)}`;
 
-  await sendTransactionalMail(userEmail, {
+  await sendTransactionalMailOrThrow(userEmail, {
     template: 'projectDeletion',
     props: {
       userName,

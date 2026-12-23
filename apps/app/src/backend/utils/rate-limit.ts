@@ -22,15 +22,24 @@ export function createRateLimiter(cooldownMs: number) {
 
   return {
     /**
+     * Check how many milliseconds remain in the cooldown for the given key.
+     * @returns remaining milliseconds, or 0 if allowed
+     */
+    getRemainingMs(key: string): number {
+      const lastSent = timestamps.get(key);
+      if (!lastSent) {
+        return 0;
+      }
+      const remaining = cooldownMs - (Date.now() - lastSent);
+      return remaining > 0 ? remaining : 0;
+    },
+
+    /**
      * Check if the action is allowed for the given key.
      * @returns true if allowed, false if rate limited
      */
     isAllowed(key: string): boolean {
-      const lastSent = timestamps.get(key);
-      if (lastSent && Date.now() - lastSent < cooldownMs) {
-        return false;
-      }
-      return true;
+      return this.getRemainingMs(key) === 0;
     },
 
     /**
@@ -39,6 +48,13 @@ export function createRateLimiter(cooldownMs: number) {
     record(key: string): void {
       timestamps.set(key, Date.now());
       cleanup();
+    },
+
+    /**
+     * Clear any recorded timestamp for the given key (e.g. if sending failed).
+     */
+    reset(key: string): void {
+      timestamps.delete(key);
     },
 
     /**
@@ -54,8 +70,8 @@ export function createRateLimiter(cooldownMs: number) {
   };
 }
 
-// 5 minute cooldown for email verification
-export const emailVerificationRateLimiter = createRateLimiter(5 * 60 * 1000);
+// 1 minute cooldown for email verification resends
+export const emailVerificationRateLimiter = createRateLimiter(60 * 1000);
 
 // 5 minute cooldown for project deletion emails
 export const projectDeletionRateLimiter = createRateLimiter(5 * 60 * 1000);

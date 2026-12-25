@@ -128,7 +128,7 @@ describe('Better Auth emailOTP signup and change-email flow', () => {
   });
 
   it('changes email using OTP and rejects unsupported OTP types', async () => {
-    const { postJson, sendVerificationOtp, sendEmailChangeOtp } = createTestAuth();
+    const { postJson, sendVerificationOtp, sendEmailChangeOtp, afterEmailVerification } = createTestAuth();
 
     await postJson('/sign-up/email', {
       email: 'bob@example.com',
@@ -143,6 +143,7 @@ describe('Better Auth emailOTP signup and change-email flow', () => {
     });
     const cookie = verifyRes.headers.get('set-cookie')?.split(';')[0];
     expect(cookie).toBeTruthy();
+    expect(afterEmailVerification).toHaveBeenCalledTimes(1);
 
     // Request email change sends change-email OTP to new address
     const requestRes = await postJson('/email-otp/request-email-change', { newEmail: 'bob-new@example.com' }, cookie);
@@ -152,13 +153,14 @@ describe('Better Auth emailOTP signup and change-email flow', () => {
     expect(newEmail).toBe('bob-new@example.com');
     expect(changeOtp).toMatch(/^\d{6}$/);
 
-    // Confirm email change with OTP
+    // Confirm email change with OTP (also fires afterEmailVerification, so drip queueing must be idempotent)
     const confirmRes = await postJson(
       '/email-otp/change-email',
       { newEmail: 'bob-new@example.com', otp: changeOtp },
       cookie,
     );
     expect(confirmRes.status).toBe(200);
+    expect(afterEmailVerification).toHaveBeenCalledTimes(2);
 
     // Unsupported OTP type (sign-in) must not send any email
     await postJson('/email-otp/send-verification-otp', {

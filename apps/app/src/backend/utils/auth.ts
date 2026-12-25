@@ -199,10 +199,24 @@ export const auth = betterAuth({
   ],
 });
 
-async function queueNoProjectDrip(userId: string) {
+export async function queueNoProjectDrip(userId: string) {
   try {
     const sequence = getDripSequence('NO_PROJECT');
-    logger.info({ userId, queueName: emailDripQueue.name, sequence }, 'Queuing user for email drip sequence');
+    const existingSequence = await prismaClient.emailDripSequence.findUnique({
+      where: {
+        userId_sequenceType: {
+          userId,
+          sequenceType: sequence.type,
+        },
+      },
+      select: { id: true },
+    });
+    if (existingSequence) {
+      return;
+    }
+
+    const jobId = `no-project-${userId}-0`;
+    logger.info({ userId, queueName: emailDripQueue.name, sequence, jobId }, 'Queuing user for email drip sequence');
     await addToQueue(
       emailDripQueue,
       {
@@ -212,6 +226,7 @@ async function queueNoProjectDrip(userId: string) {
       },
       {
         delay: getStepDelay(sequence.type, 0),
+        jobId,
       },
     );
   } catch (err) {

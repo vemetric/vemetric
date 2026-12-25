@@ -159,6 +159,24 @@ const funnelFilterSchema = z.object({
 });
 export type IFunnelFilter = z.infer<typeof funnelFilterSchema>;
 
+const firstVisitFilterSchema = z.object({
+  type: z.literal('firstVisit'),
+  originFilter: stringFilterSchema.optional(),
+  pathFilter: stringFilterSchema.optional(),
+  referrerFilter: stringFilterSchema.optional(),
+  referrerUrlFilter: stringFilterSchema.optional(),
+  // `direct` is the old name of `internal`: keep normalizing it like referrerTypeFilterSchema.
+  referrerTypeFilter: listFilterSchema
+    .transform((filter) => ({ ...filter, value: Array.from(new Set(filter.value.map(normalizeReferrerType))) }))
+    .optional(),
+  utmCampaignFilter: stringFilterSchema.optional(),
+  utmContentFilter: stringFilterSchema.optional(),
+  utmMediumFilter: stringFilterSchema.optional(),
+  utmSourceFilter: stringFilterSchema.optional(),
+  utmTermFilter: stringFilterSchema.optional(),
+});
+export type IFirstVisitFilter = z.infer<typeof firstVisitFilterSchema>;
+
 const filterSchema = z.union([
   pageFilterSchema,
   eventFilterSchema,
@@ -172,6 +190,7 @@ const filterSchema = z.union([
   deviceFilterSchema,
   osFilterSchema,
   funnelFilterSchema,
+  firstVisitFilterSchema,
 ]);
 export type IFilter = z.infer<typeof filterSchema>;
 

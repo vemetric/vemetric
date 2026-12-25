@@ -131,6 +131,21 @@ function mapApiFilter(filter: ApiFilter): IFilter {
         operator: filter.operator,
       };
     }
+    case 'firstVisit': {
+      return {
+        type: 'firstVisit',
+        originFilter: mapApiStringFilter(filter.origin),
+        pathFilter: mapApiStringFilter(filter.path),
+        referrerFilter: mapApiStringFilter(filter.referrer),
+        referrerUrlFilter: mapApiStringFilter(filter.referrerUrl),
+        referrerTypeFilter: filter.referrerType,
+        utmCampaignFilter: mapApiStringFilter(filter.utmCampaign),
+        utmContentFilter: mapApiStringFilter(filter.utmContent),
+        utmMediumFilter: mapApiStringFilter(filter.utmMedium),
+        utmSourceFilter: mapApiStringFilter(filter.utmSource),
+        utmTermFilter: mapApiStringFilter(filter.utmTerm),
+      };
+    }
   }
 }
 

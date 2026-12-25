@@ -316,6 +316,54 @@ const funnelApiFilterSchema = z
     },
   });
 
+const firstVisitApiFilterSchema = z
+  .object({
+    type: z.literal('firstVisit').openapi({
+      description: 'Filter type identifier for first-visit (first-touch attribution) filters.',
+    }),
+    origin: apiStringFilterSchema.optional().openapi({
+      description: 'First-visit origin (e.g. "https://example.com").',
+    }),
+    path: apiStringFilterSchema.optional().openapi({
+      description: 'First-visit landing page path (e.g. "/blog").',
+    }),
+    referrer: apiStringFilterSchema.optional().openapi({
+      description: 'First-visit referrer name (e.g. "Google").',
+    }),
+    referrerUrl: apiStringFilterSchema.optional().openapi({
+      description: 'First-visit referrer URL.',
+    }),
+    referrerType: listFilterSchema.optional().openapi({
+      description:
+        'First-visit referrer type (`none`, `search`, `social`, `llm`, `email`, `paid`, `internal`, `unknown`).',
+      example: { operator: 'oneOf', value: ['search'] },
+    }),
+    utmCampaign: apiStringFilterSchema.optional().openapi({
+      description: 'First-visit UTM campaign.',
+    }),
+    utmContent: apiStringFilterSchema.optional().openapi({
+      description: 'First-visit UTM content.',
+    }),
+    utmMedium: apiStringFilterSchema.optional().openapi({
+      description: 'First-visit UTM medium.',
+    }),
+    utmSource: apiStringFilterSchema.optional().openapi({
+      description: 'First-visit UTM source.',
+    }),
+    utmTerm: apiStringFilterSchema.optional().openapi({
+      description: 'First-visit UTM term.',
+    }),
+  })
+  .openapi({
+    description:
+      'Filter identified users by attributes of their first recorded visit (first-touch attribution, regardless of when that visit occurred). Anonymous users are excluded.',
+    example: {
+      type: 'firstVisit',
+      path: { operator: 'startsWith', value: '/blog' },
+      referrer: { operator: 'eq', value: 'Google' },
+    },
+  });
+
 export const apiEventFilterSchema = z.discriminatedUnion('type', [
   eventApiFilterSchema,
   pageApiFilterSchema,
@@ -337,6 +385,7 @@ export const apiFilterSchema = z.discriminatedUnion('type', [
   deviceApiFilterSchema,
   osApiFilterSchema,
   funnelApiFilterSchema,
+  firstVisitApiFilterSchema,
 ]);
 
 export const apiFiltersOperatorSchema = filterGroupOperatorsSchema;

@@ -1,6 +1,7 @@
 import { BrowserFilterForm, BrowserFilterTitle } from '../filter-forms/browser-filter-form';
 import { DeviceFilterTitle, DeviceFilterForm } from '../filter-forms/device-filter-form';
 import { EventFilterForm, EventFilterTitle } from '../filter-forms/event-filter-form';
+import { FirstVisitFilterForm, FirstVisitFilterTitle } from '../filter-forms/first-visit-filter-form';
 import { FunnelFilterForm, FunnelFilterTitle } from '../filter-forms/funnel-filter-form';
 import { LocationFilterForm, LocationFilterTitle } from '../filter-forms/location-filter-form';
 import { OsFilterForm, OsFilterTitle } from '../filter-forms/os-filter-form';
@@ -27,6 +28,10 @@ export const ADD_FILTER_ITEMS = {
   user: {
     title: <UserFilterTitle />,
     filterForm: UserFilterForm,
+  },
+  firstVisit: {
+    title: <FirstVisitFilterTitle />,
+    filterForm: FirstVisitFilterForm,
   },
   location: {
     title: <LocationFilterTitle />,

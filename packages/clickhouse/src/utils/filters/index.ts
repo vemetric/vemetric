@@ -5,6 +5,7 @@ import { escape } from 'sqlstring';
 import { buildBrowserFilterQuery } from './browser-filter';
 import { buildDeviceFilterQuery } from './device-filter';
 import { buildEventFilterQuery } from './event-filter';
+import { buildFirstVisitFilterQuery } from './first-visit-filter';
 import { buildFunnelFilterQuery } from './funnel-filter';
 import { buildLocationFilterQuery } from './location-filter';
 import { buildOsFilterQuery } from './os-filter';
@@ -231,6 +232,23 @@ export const getUserFilterQueries = (props: {
               ${startDate ? `AND createdAt >= '${formatClickhouseDate(startDate)}'` : ''}
               ${endDate ? `AND createdAt < '${formatClickhouseDate(endDate)}'` : ''}
             GROUP BY userId)`);
+        break;
+      }
+      case 'firstVisit': {
+        const filterQuery = buildFirstVisitFilterQuery(filter);
+        if (!filterQuery) {
+          return;
+        }
+
+        // First-touch attribution spans across timeframes (no date filter on `user`), and predicates run in HAVING
+        // on argMax(..., updatedAt) so ReplacingMergeTree revisions and soft-deleted rows are resolved accurately.
+        userIdQueries.push(`
+          (SELECT id AS userId
+            FROM user
+            WHERE projectId=${escape(projectId)}
+            GROUP BY id
+            HAVING argMax(deleted, updatedAt) = 0
+              AND ${filterQuery})`);
         break;
       }
     }

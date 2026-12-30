@@ -7,7 +7,7 @@ import type { HonoContext } from '../types';
 import { logger } from './logger';
 import { hasActiveSession } from './session';
 import { identifyUser } from './user';
-import { isValidUserIdentifier } from './validation';
+import { userIdentifierSchema } from './validation';
 
 export function isPrefetchRequest(req: HonoRequest) {
   const xPurpose = req.header('X-Purpose');
@@ -34,7 +34,7 @@ export async function getUserIdFromRequest(context: HonoContext, useBodyIdentifi
     const userIdentifier = bodyData.userIdentifier;
 
     if (typeof userIdentifier === 'string') {
-      if (!isValidUserIdentifier(userIdentifier)) {
+      if (!userIdentifierSchema.safeParse(userIdentifier).success) {
         throw new HTTPException(400, { message: 'Invalid!' });
       }
 
@@ -64,7 +64,7 @@ export async function getUserIdFromRequest(context: HonoContext, useBodyIdentifi
       );
     } else {
       if (useBodyIdentifier && typeof bodyData.identifier === 'string' && bodyData.identifier) {
-        if (!isValidUserIdentifier(bodyData.identifier)) {
+        if (!userIdentifierSchema.safeParse(bodyData.identifier).success) {
           throw new HTTPException(400, { message: 'Invalid!' });
         }
 

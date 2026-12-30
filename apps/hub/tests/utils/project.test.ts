@@ -45,4 +45,17 @@ describe('getProjectByToken', () => {
       expect(dbProject.findByToken).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    ['NUL byte', 'a\u0000b'],
+    ['lone high surrogate', 'a\uD800b'],
+    ['lone low surrogate', 'a\uDC00b'],
+  ])('rejects a malformed token (%s) without querying the database', async (_label, token) => {
+    await expect(getProjectByToken(mockContext, { Token: token })).rejects.toMatchObject({ status: 401 });
+    expect(dbProject.findByToken).not.toHaveBeenCalled();
+
+    mockHeader.mockReturnValue(token);
+    await expect(getProjectByToken(mockContext, {})).rejects.toMatchObject({ status: 401 });
+    expect(dbProject.findByToken).not.toHaveBeenCalled();
+  });
 });

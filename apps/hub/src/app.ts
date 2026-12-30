@@ -188,7 +188,9 @@ app.post(
 
       return context.text('', 200);
     } catch (err) {
-      logger.error({ err }, 'Error identifying user');
+      if (!(err instanceof HTTPException && err.status >= 400 && err.status < 500)) {
+        logger.error({ err }, 'Error identifying user');
+      }
       throw err;
     }
   },

@@ -1,6 +1,8 @@
+import { HTTPException } from 'hono/http-exception';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../src/app';
 import { logger } from '../src/utils/logger';
+import { MAX_USER_IDENTIFIER_LENGTH } from '../src/utils/validation';
 
 const mocks = vi.hoisted(() => ({
   addToQueue: vi.fn(),
@@ -410,5 +412,115 @@ describe('hub beacon endpoints', () => {
 
     expect(pageViewWithNullUrl.status).toBe(400);
     expect(mocks.trackEvent).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['NUL byte', '{"identifier":"a\\u0000b"}'],
+    ['lone high surrogate', '{"identifier":"a\\uD800b"}'],
+    ['lone low surrogate', '{"identifier":"a\\uDC00b"}'],
+    ['oversized identifier', JSON.stringify({ identifier: 'a'.repeat(MAX_USER_IDENTIFIER_LENGTH + 1) })],
+  ])('rejects POST /i with %s as 400 without logging an error', async (_label, body) => {
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined as never);
+    try {
+      const res = await app.fetch(
+        new Request('http://localhost/i', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Token: 'test-token',
+          },
+          body,
+        }),
+      );
+
+      expect(res.status).toBe(400);
+      expect(mocks.identifyUser).not.toHaveBeenCalled();
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('does not log an error on POST /i when getUserIdFromRequest throws a 400 HTTPException', async () => {
+    mocks.getUserIdFromRequest.mockRejectedValueOnce(new HTTPException(400, { message: 'Invalid!' }));
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined as never);
+    try {
+      const res = await app.fetch(
+        new Request('http://localhost/i', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Token: 'test-token',
+          },
+          body: JSON.stringify({ identifier: 'valid-user' }),
+        }),
+      );
+
+      expect(res.status).toBe(400);
+      expect(mocks.identifyUser).not.toHaveBeenCalled();
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it.each([
+    ['NUL byte', '{"name":"Click","identifier":"a\\u0000b"}'],
+    ['lone high surrogate', '{"name":"Click","identifier":"a\\uD800b"}'],
+    ['lone low surrogate', '{"name":"Click","identifier":"a\\uDC00b"}'],
+    ['oversized identifier', JSON.stringify({ name: 'Click', identifier: 'a'.repeat(MAX_USER_IDENTIFIER_LENGTH + 1) })],
+  ])('rejects POST /e with %s identifier as 400 without tracking', async (_label, body) => {
+    const res = await app.fetch(
+      new Request('http://localhost/e', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Token: 'test-token',
+        },
+        body,
+      }),
+    );
+
+    expect(res.status).toBe(400);
+    expect(mocks.trackEvent).not.toHaveBeenCalled();
+  });
+
+  it('accepts valid emoji and max-length identifiers on POST /i and empty identifier on POST /e', async () => {
+    const maxIdentifier = 'a'.repeat(MAX_USER_IDENTIFIER_LENGTH);
+    const identifyMax = await app.fetch(
+      new Request('http://localhost/i', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Token: 'test-token',
+        },
+        body: JSON.stringify({ identifier: maxIdentifier }),
+      }),
+    );
+    expect(identifyMax.status).toBe(200);
+
+    const identifyEmoji = await app.fetch(
+      new Request('http://localhost/i', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Token: 'test-token',
+        },
+        body: JSON.stringify({ identifier: 'user-🚀' }),
+      }),
+    );
+    expect(identifyEmoji.status).toBe(200);
+
+    const eventWithEmptyIdentifier = await app.fetch(
+      new Request('http://localhost/e', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Token: 'test-token',
+        },
+        body: JSON.stringify({ name: 'Click', identifier: '' }),
+      }),
+    );
+    expect(eventWithEmptyIdentifier.status).toBe(200);
   });
 });

@@ -5,6 +5,7 @@
     "jsx": "react-jsx",
     "jsxImportSource": "hono/jsx",
     "types": ["bun"],
+    "target": "ES2024",
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "skipLibCheck": true

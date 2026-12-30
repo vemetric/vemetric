@@ -2,6 +2,7 @@ import { dbProject } from 'database';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { logger } from './logger';
+import { safeStringSchema } from './validation';
 
 export async function getProjectByToken(context: Context, bodyData: any) {
   const { req } = context;
@@ -19,8 +20,9 @@ export async function getProjectByToken(context: Context, bodyData: any) {
     }
   }
 
-  // The body is user-controlled JSON: an object like { startsWith: 'a' } would become a Prisma filter
-  if (typeof token !== 'string') {
+  // The body is user-controlled JSON: an object like { startsWith: 'a' } would become a Prisma filter,
+  // and NUL bytes / lone UTF-16 surrogates would fail in PostgreSQL / Prisma instead of returning 401.
+  if (!safeStringSchema.safeParse(token).success) {
     throw new HTTPException(401);
   }
 

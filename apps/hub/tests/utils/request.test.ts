@@ -1,11 +1,14 @@
 import { dbUserIdentificationMap, dbSalt, generateUserId } from 'database';
+import { HTTPException } from 'hono/http-exception';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Mock } from 'vitest';
 import type { HonoContext } from '../../src/types';
 import { getUserIdFromCookie } from '../../src/utils/cookie';
+import { logger } from '../../src/utils/logger';
 import { getUserIdFromRequest } from '../../src/utils/request';
 import { hasActiveSession } from '../../src/utils/session';
 import { identifyUser } from '../../src/utils/user';
+import { MAX_USER_IDENTIFIER_LENGTH } from '../../src/utils/validation';
 
 // Mock dependencies
 vi.mock('../../src/utils/cookie', () => ({
@@ -241,4 +244,52 @@ describe('getUserIdFromRequest', () => {
     expect(result).toBe(BigInt(777));
     expect(generateUserId).toHaveBeenCalledWith();
   });
+
+  it.each([
+    ['empty string', ''],
+    ['NUL byte', 'a\u0000b'],
+    ['lone high surrogate', 'a\uD800b'],
+    ['lone low surrogate', 'a\uDC00b'],
+    ['oversized string', 'a'.repeat(MAX_USER_IDENTIFIER_LENGTH + 1)],
+  ])(
+    'rejects invalid userIdentifier (%s) with 400 without querying the database or logging an error',
+    async (_label, userIdentifier) => {
+      mockJson.mockResolvedValue({ userIdentifier });
+      const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined as never);
+      try {
+        await expect(getUserIdFromRequest(mockContext)).rejects.toMatchObject({
+          status: 400,
+        });
+        await expect(getUserIdFromRequest(mockContext)).rejects.toBeInstanceOf(HTTPException);
+        expect(dbUserIdentificationMap.findByIdentifier).not.toHaveBeenCalled();
+        expect(identifyUser).not.toHaveBeenCalled();
+        expect(errorSpy).not.toHaveBeenCalled();
+      } finally {
+        errorSpy.mockRestore();
+      }
+    },
+  );
+
+  it.each([
+    ['NUL byte', 'a\u0000b'],
+    ['lone high surrogate', 'a\uD800b'],
+    ['lone low surrogate', 'a\uDC00b'],
+    ['oversized string', 'a'.repeat(MAX_USER_IDENTIFIER_LENGTH + 1)],
+  ])(
+    'rejects invalid browser identifier (%s) with 400 without querying the database or logging an error',
+    async (_label, identifier) => {
+      mockJson.mockResolvedValue({ identifier });
+      const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined as never);
+      try {
+        await expect(getUserIdFromRequest(mockContext)).rejects.toMatchObject({
+          status: 400,
+        });
+        await expect(getUserIdFromRequest(mockContext)).rejects.toBeInstanceOf(HTTPException);
+        expect(dbUserIdentificationMap.findByIdentifier).not.toHaveBeenCalled();
+        expect(errorSpy).not.toHaveBeenCalled();
+      } finally {
+        errorSpy.mockRestore();
+      }
+    },
+  );
 });

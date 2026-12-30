@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { setUserIdCookie } from './cookie';
 import { logger } from './logger';
 import { continueSession } from './session';
+import { userIdentifierSchema } from './validation';
 import type { HonoContext } from '../types';
 
 const enableLogs = false;
@@ -25,7 +26,7 @@ const logInfo = (params: Record<string, unknown>, msg: string) => {
 const MERGE_DELAY_MS = 6000;
 
 export const identifySchema = z.object({
-  identifier: z.string().min(1),
+  identifier: userIdentifierSchema,
   displayName: optionalField(z.string()),
   avatarUrl: optionalField(z.string()),
   data: optionalField(updateUserDataModel),

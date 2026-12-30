@@ -16,6 +16,7 @@ import { setUserIdCookie } from './cookie';
 import { getDeviceHeadersFingerprint, sanitizeHeaders } from './headers';
 import { getUserIdFromRequest } from './request';
 import { getOrCreateSessionId } from './session';
+import { optionalEventIdentifierSchema } from './validation';
 
 // Kept short: under floods of unique identities every key lives for the full window in Redis.
 const DEVICE_JOB_DEDUPLICATION_MS = 2 * 60 * 1000;
@@ -24,7 +25,7 @@ export const eventSchema = z.object({
   name: z.string().min(1),
   url: optionalField(z.url()),
   contextId: optionalField(z.string()),
-  identifier: optionalField(z.string()),
+  identifier: optionalField(optionalEventIdentifierSchema),
   displayName: optionalField(z.string()),
   customData: optionalField(z.record(z.string(), z.any())),
   userData: optionalField(updateUserDataModel),

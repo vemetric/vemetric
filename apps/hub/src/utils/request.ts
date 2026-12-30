@@ -1,11 +1,13 @@
 import type { UserIdentificationMap } from 'database';
 import { dbSalt, dbUserIdentificationMap, generateUserId } from 'database';
 import type { HonoRequest } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import { getUserIdFromCookie } from './cookie';
 import type { HonoContext } from '../types';
 import { logger } from './logger';
 import { hasActiveSession } from './session';
 import { identifyUser } from './user';
+import { isValidUserIdentifier } from './validation';
 
 export function isPrefetchRequest(req: HonoRequest) {
   const xPurpose = req.header('X-Purpose');
@@ -32,6 +34,10 @@ export async function getUserIdFromRequest(context: HonoContext, useBodyIdentifi
     const userIdentifier = bodyData.userIdentifier;
 
     if (typeof userIdentifier === 'string') {
+      if (!isValidUserIdentifier(userIdentifier)) {
+        throw new HTTPException(400, { message: 'Invalid!' });
+      }
+
       // this is the case for the API call, e.g. via the NodeJS SDK
       user = await dbUserIdentificationMap.findByIdentifier(String(projectId), userIdentifier);
       if (user) {
@@ -58,6 +64,10 @@ export async function getUserIdFromRequest(context: HonoContext, useBodyIdentifi
       );
     } else {
       if (useBodyIdentifier && typeof bodyData.identifier === 'string' && bodyData.identifier) {
+        if (!isValidUserIdentifier(bodyData.identifier)) {
+          throw new HTTPException(400, { message: 'Invalid!' });
+        }
+
         // this is the case when the user was already identified in the browser and it sends the identifier from the sessionStorage to the server
         // for the /i (identify) endpoint we ignore it though, because there we want to merge possible events from the old id to the new user id
         // it takes precedence over the cookie, which can belong to another user
@@ -77,7 +87,9 @@ export async function getUserIdFromRequest(context: HonoContext, useBodyIdentifi
       return (await getHashedUserId(context)) ?? generateUserId();
     }
   } catch (err) {
-    logger.error({ err, 'req.path': req.path }, 'Failed to get user from request.');
+    if (!(err instanceof HTTPException && err.status >= 400 && err.status < 500)) {
+      logger.error({ err, 'req.path': req.path }, 'Failed to get user from request.');
+    }
     throw err;
   }
 }

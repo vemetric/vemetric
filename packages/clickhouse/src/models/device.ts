@@ -9,7 +9,7 @@ export interface DeviceData {
   osVersion: string;
   clientName: string;
   clientVersion: string;
-  clientType: 'browser' | 'server' | 'unknown';
+  clientType: 'browser' | 'app' | 'server' | 'unknown';
   deviceType: 'desktop' | 'mobile' | 'tablet' | 'console' | 'smarttv' | 'wearable' | 'embedded' | 'server' | 'unknown';
 }
 

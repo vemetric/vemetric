@@ -1,6 +1,6 @@
-import { render } from '@react-email/render';
 import type { MessageSendingResponse } from 'postmark/dist/client/models';
 import type { ComponentProps } from 'react';
+import { render } from 'react-email';
 import { getPostmarkClient } from './postmark-client';
 import EmailChangeMail from '../emails/email-change';
 import EmailVerificationMail from '../emails/email-verification';

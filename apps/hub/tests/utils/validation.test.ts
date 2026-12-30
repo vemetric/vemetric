@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_USER_IDENTIFIER_LENGTH, pgString, userIdentifierSchema } from '../../src/utils/validation';
+import { MAX_USER_IDENTIFIER_LENGTH, safeStringSchema, userIdentifierSchema } from '../../src/utils/validation';
 
 describe('validation', () => {
-  describe('pgString', () => {
+  describe('safeStringSchema', () => {
     it.each(['alice@example.com', 'user_123-abc', "o'brien; SELECT 1--", 'ユーザー-üser', 'user-🚀-🎉', ''])(
       'accepts valid UTF-8 string %j',
       (value) => {
-        expect(pgString.safeParse(value).success).toBe(true);
+        expect(safeStringSchema.safeParse(value).success).toBe(true);
       },
     );
 
@@ -21,7 +21,7 @@ describe('validation', () => {
       ['lone high surrogate before valid pair', '\uD83D\uD83D\uDE80'],
       ['lone low surrogate after valid pair', '\uD83D\uDE80\uDE80'],
     ])('rejects %s', (_label, value) => {
-      expect(pgString.safeParse(value).success).toBe(false);
+      expect(safeStringSchema.safeParse(value).success).toBe(false);
     });
   });
 

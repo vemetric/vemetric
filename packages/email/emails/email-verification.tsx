@@ -1,4 +1,4 @@
-import { Section, Text } from '@react-email/components';
+import { Section, Text } from 'react-email';
 import { BaseTemplate, OtpCodeCard, textStyle } from './base-template';
 
 interface Props {

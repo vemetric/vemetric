@@ -1,4 +1,4 @@
-import { Body, Column, Container, Head, Html, Img, Link, Preview, Row, Section, Text } from '@react-email/components';
+import { Body, Column, Container, Head, Html, Img, Link, Preview, Row, Section, Text } from 'react-email';
 
 export const baseUrl = 'https://vemetric.com';
 

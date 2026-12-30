@@ -12,19 +12,17 @@
     "tsc": "tsc --noEmit"
   },
   "dependencies": {
-    "@react-email/components": "0.0.34",
-    "@react-email/render": "1.0.5",
     "database": "workspace:*",
     "postmark": "^4.0.5",
     "react": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "react-dom": "^19.3.0",
+    "react-email": "6.11.23"
   },
   "devDependencies": {
     "@types/node": "^22.20.4",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vemetric/eslint-config": "workspace:*",
-    "react-email": "4.3.2",
     "typescript": "^5.7.3"
   }
 }

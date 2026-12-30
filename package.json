@@ -23,7 +23,7 @@
     "turbo": "2.11.5"
   },
   "overrides": {
-    "prismjs": "^1.30.0"
+    "domutils": "^4.1.2"
   },
   "workspaces": [
     "apps/*",

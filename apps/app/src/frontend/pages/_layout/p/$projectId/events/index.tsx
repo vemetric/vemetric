@@ -136,7 +136,7 @@ function RouteComponent() {
           osNames: filterableData?.osNames ?? [],
 
           defaultOperator: 'or',
-          disabledFilters: ['page', 'referrer', 'referrerUrl', 'referrerType', 'utmTags', 'funnel'],
+          disabledFilters: ['page', 'referrer', 'referrerUrl', 'referrerType', 'utmTags', 'funnel', 'firstVisit'],
           // we leave data empty for filters that are not available on the events page
           pagePaths: [],
           origins: [],

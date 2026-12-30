@@ -36,14 +36,28 @@ const FunnelFilterTooltipContent = ({ filter }: { filter: IFunnelFilter }) => {
   );
 };
 
+const FIRST_VISIT_FIELD_LABELS: Record<string, string> = {
+  pathFilter: 'Path',
+  originFilter: 'Origin',
+  referrerFilter: 'Referrer',
+  referrerUrlFilter: 'Referrer URL',
+  referrerTypeFilter: 'Referrer Type',
+  utmSourceFilter: 'UTM Source',
+  utmMediumFilter: 'UTM Medium',
+  utmCampaignFilter: 'UTM Campaign',
+  utmContentFilter: 'UTM Content',
+  utmTermFilter: 'UTM Term',
+};
+
 const FilterTooltipContent = ({ filter }: { filter: IFilter }) => {
   if (filter.type === 'funnel') {
     return <FunnelFilterTooltipContent filter={filter} />;
   }
 
+  const isFirstVisit = filter.type === 'firstVisit';
   const entries = Object.entries(filter)
     .map(([key, value]) => {
-      if (typeof value !== 'object') {
+      if (!value || typeof value !== 'object') {
         return null;
       }
 
@@ -52,14 +66,20 @@ const FilterTooltipContent = ({ filter }: { filter: IFilter }) => {
         return null;
       }
 
-      let name = key.replace('Filter', '');
+      if (isFirstVisit && value.operator === 'any') {
+        return null;
+      }
+
+      let name = isFirstVisit
+        ? (FIRST_VISIT_FIELD_LABELS[key] ?? key.replace('Filter', ''))
+        : key.replace('Filter', '');
       if (key === 'osFilter') {
         name = 'Operating System';
       }
 
       return (
         <Flex key={key} gap={1.5}>
-          <Text textTransform="capitalize">{name}</Text>
+          <Text textTransform={isFirstVisit ? undefined : 'capitalize'}>{name}</Text>
           <Text>{value.operator}</Text>
           <Text>
             {value.operator === 'any' ? '' : Array.isArray(value.value) ? value.value.join(', ') : value.value}
@@ -71,7 +91,12 @@ const FilterTooltipContent = ({ filter }: { filter: IFilter }) => {
 
   return (
     <Flex flexDir="column" gap={2}>
-      {entries}
+      {isFirstVisit && (
+        <Text fontWeight="semibold" fontSize="xs">
+          First visit (identified users)
+        </Text>
+      )}
+      {entries.length > 0 ? entries : <Text>Any</Text>}
     </Flex>
   );
 };

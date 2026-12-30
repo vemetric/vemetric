@@ -732,6 +732,50 @@ describe('MCP server', () => {
       });
     });
 
+    it('supports firstVisit filters in get_funnel_results', async () => {
+      const funnelId = '550e8400-e29b-41d4-a716-446655440000';
+      (findFunnelByIdMock as Mock).mockResolvedValue({
+        id: funnelId,
+        projectId: shop.id,
+        name: 'Upgrade Funnel',
+        icon: null,
+        steps: [
+          { id: 'step-1', name: 'Signup', filter: { type: 'event', nameFilter: { operator: 'is', value: 'Signup' } } },
+          {
+            id: 'step-2',
+            name: 'Paid',
+            filter: { type: 'event', nameFilter: { operator: 'is', value: 'SubscriptionCreated' } },
+          },
+        ],
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+      });
+      (getFunnelResultsMock as Mock).mockResolvedValue([
+        { funnelStage: 1, userCount: 10 },
+        { funnelStage: 2, userCount: 4 },
+      ]);
+      (getActiveUsersMock as Mock).mockResolvedValue(20);
+      const client = await connect();
+
+      const result = await client.callTool({
+        name: 'get_funnel_results',
+        arguments: {
+          projectId: shop.id,
+          funnelId,
+          dateRange: '30days',
+          filters: [{ type: 'firstVisit', path: { operator: 'startsWith', value: '/blog' } }],
+        },
+      });
+
+      expect(result.isError).toBeFalsy();
+      const passedFilterQueries = (getFunnelResultsMock as Mock).mock.calls[0]?.[5] as string;
+      expect(passedFilterQueries).toContain('FROM user');
+      expect(passedFilterQueries).toContain(`argMax(pathname, updatedAt) ILIKE '/blog%'`);
+      expect(result.structuredContent).toMatchObject({
+        results: { conversionRate: 40 },
+      });
+    });
+
     it('validates filters of tools that only reference the filter format of query_analytics', async () => {
       const client = await connect();
 
@@ -749,12 +793,12 @@ describe('MCP server', () => {
 
       const { tools } = await client.listTools();
 
-      // Only query_analytics carries the full filter schema (~5 KB), see createCompactFilters. The other tools describe
+      // Only query_analytics carries the full filter schema (~7.5 KB), see createCompactFilters. The other tools describe
       // the filter shapes in text (~1 KB more), because clients like Claude.ai load tool definitions on demand. Raised
       // from 27,500 for the firstVisit:* grouping tokens, which appear in both the groupBy and the orderBy enum, from
-      // 28,000 for the explicit destructiveHint on every tool, which ChatGPT's app directory requires, and from 28,500
-      // for the dedicated get_user_sessions tool.
-      expect(JSON.stringify(tools).length).toBeLessThan(31_000);
+      // 28,000 for the explicit destructiveHint on every tool, which ChatGPT's app directory requires, from 28,500 for
+      // the dedicated get_user_sessions tool, and from 31,000 for the firstVisit filter variant on apiFilterSchema.
+      expect(JSON.stringify(tools).length).toBeLessThan(33_500);
       const listUsers = tools.find((tool) => tool.name === 'list_users');
       expect(listUsers?.inputSchema.properties?.filters).toMatchObject({
         items: { type: 'object', properties: { type: { type: 'string' } } },

@@ -44,3 +44,44 @@ describe('referrer type filter', () => {
     });
   });
 });
+
+describe('firstVisit filter', () => {
+  it('parses firstVisit filter fields and normalizes direct referrerType to internal', () => {
+    const parsed = filterConfigSchema.parse({
+      operator: 'and',
+      filters: [
+        {
+          type: 'firstVisit',
+          pathFilter: { operator: 'startsWith', value: '/blog' },
+          referrerTypeFilter: { operator: 'oneOf', value: ['direct', 'search'] },
+          utmSourceFilter: { operator: 'is', value: 'google' },
+        },
+      ],
+    });
+
+    expect(parsed?.filters[0]).toEqual({
+      type: 'firstVisit',
+      pathFilter: { operator: 'startsWith', value: '/blog' },
+      referrerTypeFilter: { operator: 'oneOf', value: ['internal', 'search'] },
+      utmSourceFilter: { operator: 'is', value: 'google' },
+    });
+  });
+
+  it('detects multiple active subfilters on firstVisit filter', () => {
+    expect(
+      hasMultipleSubfiltersActive({
+        type: 'firstVisit',
+        pathFilter: { operator: 'startsWith', value: '/blog' },
+        referrerFilter: { operator: 'any', value: '' },
+      }),
+    ).toBe(false);
+
+    expect(
+      hasMultipleSubfiltersActive({
+        type: 'firstVisit',
+        pathFilter: { operator: 'startsWith', value: '/blog' },
+        referrerFilter: { operator: 'is', value: 'Google' },
+      }),
+    ).toBe(true);
+  });
+});

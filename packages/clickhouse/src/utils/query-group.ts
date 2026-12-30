@@ -191,7 +191,7 @@ export function getMetricsGroupJoin(grouping: MetricsQueryGrouping, projectId: b
     return '';
   }
 
-  return `LEFT JOIN (
+  return `LEFT ANY JOIN (
       SELECT id AS firstVisitUserId, argMax(${grouping.field}, updatedAt) AS firstVisitValue
       FROM user
       WHERE projectId = ${escape(projectId)}

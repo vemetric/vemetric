@@ -416,4 +416,158 @@ describe.skipIf(process.env.INGESTION_STATE_TESTS !== '1')('event_v2 reads, writ
       { funnelStage: 1, userCount: 2 },
     ]);
   });
+
+  it('filters funnels and metrics by firstVisit across timeframes while excluding anonymous and deleted users', async () => {
+    const bob = BigInt('18446744073709551005');
+    const deletedUser = BigInt('18446744073709551006');
+
+    await clickhouseClient.insert({
+      table: 'user',
+      format: 'JSONEachRow',
+      values: [
+        // Alice first visited /blog/analytics in 2025 (before the query window).
+        {
+          projectId: String(projectId),
+          id: String(alice),
+          identifier: 'alice',
+          displayName: 'Alice',
+          createdAt: '2025-06-01 10:00:00.000',
+          updatedAt: '2025-06-01 10:00:00.000',
+          firstSeenAt: '2025-06-01 10:00:00.000',
+          origin: 'https://example.com',
+          pathname: '/blog/analytics',
+          referrer: 'Google',
+          referrerUrl: 'https://www.google.com/',
+          referrerType: 'search',
+          utmSource: 'google',
+          utmMedium: 'organic',
+          utmCampaign: 'seo',
+        },
+        // Bob first visited /pricing from GitHub.
+        {
+          projectId: String(projectId),
+          id: String(bob),
+          identifier: 'bob',
+          displayName: 'Bob',
+          createdAt: '2025-07-01 10:00:00.000',
+          updatedAt: '2025-07-01 10:00:00.000',
+          firstSeenAt: '2025-07-01 10:00:00.000',
+          origin: 'https://example.com',
+          pathname: '/pricing',
+          referrer: 'GitHub',
+          referrerUrl: 'https://github.com/',
+          referrerType: 'unknown',
+        },
+        // Deleted user matched /blog/post originally, then was soft-deleted in a newer revision.
+        {
+          projectId: String(projectId),
+          id: String(deletedUser),
+          identifier: 'charlie',
+          displayName: 'Charlie',
+          deleted: 0,
+          createdAt: '2025-06-01 10:00:00.000',
+          updatedAt: '2025-06-01 10:00:00.000',
+          firstSeenAt: '2025-06-01 10:00:00.000',
+          origin: 'https://example.com',
+          pathname: '/blog/post',
+          referrer: 'Google',
+          referrerType: 'search',
+        },
+        {
+          projectId: String(projectId),
+          id: String(deletedUser),
+          identifier: 'charlie',
+          displayName: 'Charlie',
+          deleted: 1,
+          createdAt: '2025-06-01 10:00:00.000',
+          updatedAt: '2026-01-05 10:00:00.000',
+          firstSeenAt: '2025-06-01 10:00:00.000',
+          origin: 'https://example.com',
+          pathname: '/blog/post',
+          referrer: 'Google',
+          referrerType: 'search',
+        },
+      ],
+    });
+
+    await clickhouseEvent.insert([
+      makeEvent({
+        id: 'alice-signup',
+        userId: alice,
+        isPageView: false,
+        name: 'Signup',
+        createdAt: '2026-01-10 10:00:00.000',
+      }),
+      makeEvent({
+        id: 'alice-paid',
+        userId: alice,
+        isPageView: false,
+        name: 'Paid',
+        createdAt: '2026-02-20 10:00:00.000',
+      }),
+      makeEvent({
+        id: 'bob-signup',
+        userId: bob,
+        isPageView: false,
+        name: 'Signup',
+        createdAt: '2026-01-11 10:00:00.000',
+      }),
+      makeEvent({
+        id: 'deleted-signup',
+        userId: deletedUser,
+        isPageView: false,
+        name: 'Signup',
+        createdAt: '2026-01-12 10:00:00.000',
+      }),
+      makeEvent({
+        id: 'anon-signup',
+        userId: anon,
+        isPageView: false,
+        name: 'Signup',
+        createdAt: '2026-01-13 10:00:00.000',
+        userIdentifier: '',
+        userDisplayName: '',
+      }),
+    ]);
+
+    const startDate = new Date(Date.UTC(2026, 0, 1));
+    const endDate = new Date(Date.UTC(2026, 3, 1));
+    const steps = [
+      {
+        id: 'step-1',
+        name: 'Signup',
+        filter: { type: 'event' as const, nameFilter: { operator: 'is' as const, value: 'Signup' } },
+      },
+      {
+        id: 'step-2',
+        name: 'Paid',
+        filter: { type: 'event' as const, nameFilter: { operator: 'is' as const, value: 'Paid' } },
+      },
+    ];
+
+    const { filterQueries } = getUserFilterQueries({
+      projectId,
+      startDate,
+      endDate,
+      filterConfig: {
+        operator: 'and',
+        filters: [
+          {
+            type: 'firstVisit',
+            pathFilter: { operator: 'startsWith', value: '/blog' },
+            referrerTypeFilter: { operator: 'oneOf', value: ['search'] },
+          },
+        ],
+      },
+    });
+
+    // Only Alice matches (Bob has /pricing, Charlie is soft-deleted, anon has no user row).
+    expect(
+      await clickhouseEvent.getFunnelResults(projectId, steps, startDate, endDate, undefined, filterQueries),
+    ).toEqual([
+      { funnelStage: 1, userCount: 1 },
+      { funnelStage: 2, userCount: 1 },
+    ]);
+    expect(await clickhouseEvent.getActiveUsers(projectId, { startDate, endDate, filterQueries })).toBe(1);
+  });
 });
